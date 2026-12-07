@@ -51,8 +51,10 @@ router.post('/', requireAuth, async (req, res) => {
 router.get('/export', requireAuth, async (req, res) => {
   const uid = req.session.userId;
   const ts  = col => `strftime('%Y-%m-%dT%H:%M:%SZ', ${col}, 'unixepoch')`;
+  // Deezer-sourced albums (dz_ IDs) get a Spotify search link instead of an album link.
   const albumCols = `al.title AS album, al.artist AS artist,
-                     'https://open.spotify.com/album/' || al.spotify_id AS spotifyUrl`;
+                     CASE WHEN al.spotify_id LIKE 'dz\\_%' ESCAPE '\\' THEN 'search'
+                          ELSE 'https://open.spotify.com/album/' || al.spotify_id END AS spotifyUrl`;
   try {
     const db   = await getDb();
     const user = await db.get(
@@ -76,8 +78,10 @@ router.get('/export', requireAuth, async (req, res) => {
       q(`SELECT ${albumCols}, ra.rating, ${ts('ra.created_at')} AS ratedAt
          FROM ratings ra JOIN albums al ON al.id = ra.album_id
          WHERE ra.user_id = ? ORDER BY ra.created_at`),
-      q(`SELECT 'https://open.spotify.com/album/' || album_spotify_id AS albumSpotifyUrl,
-                'https://open.spotify.com/track/' || track_spotify_id AS trackSpotifyUrl,
+      q(`SELECT CASE WHEN album_spotify_id LIKE 'dz\\_%' ESCAPE '\\' THEN NULL
+                     ELSE 'https://open.spotify.com/album/' || album_spotify_id END AS albumSpotifyUrl,
+                CASE WHEN track_spotify_id LIKE 'dz\\_%' ESCAPE '\\' THEN NULL
+                     ELSE 'https://open.spotify.com/track/' || track_spotify_id END AS trackSpotifyUrl,
                 rating, ${ts('created_at')} AS ratedAt
          FROM track_ratings WHERE user_id = ? ORDER BY created_at`),
       q(`SELECT ${albumCols}, c.body, ${ts('c.created_at')} AS postedAt
@@ -126,6 +130,15 @@ router.get('/export', requireAuth, async (req, res) => {
       q(`SELECT category, message, ${ts('created_at')} AS sentAt
          FROM feedback WHERE user_id = ? ORDER BY created_at`),
     ]);
+
+    // Fill in Spotify search links for Deezer-sourced albums.
+    for (const rows of [picks, ratings, comments, commentReplies, crate, listenLater, listens, likedPicks]) {
+      for (const r of rows) {
+        if (r.spotifyUrl === 'search') {
+          r.spotifyUrl = `https://open.spotify.com/search/${encodeURIComponent(`${r.album} ${r.artist}`)}`;
+        }
+      }
+    }
 
     const data = {
       exportedAt: new Date().toISOString(),
