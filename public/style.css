@@ -5694,11 +5694,14 @@ html { -webkit-tap-highlight-color: transparent; }
 
   /* Profile: full-width Follow under the name, 3-across past picks */
   .up-follow-btn--wide { width: 100%; min-height: 44px; }
-  .pf-grid-picks .profile-grid { grid-template-columns: repeat(3, 1fr); gap: .75rem .6rem; }
-  .pf-grid-picks .profile-card-title { font-size: .8125rem; }
-  .pf-grid-picks .profile-card-artist { font-size: .75rem; }
-  .pf-grid-picks .profile-card-note,
-  .pf-grid-picks .genre-tag { display: none; }
+  .pf-grid .profile-grid { grid-template-columns: repeat(3, 1fr); gap: .75rem .6rem; }
+  .pf-grid .profile-card-title { font-size: .8125rem; }
+  .pf-grid .profile-card-artist { font-size: .75rem; }
+  .pf-grid .profile-card-note,
+  .pf-grid .genre-tag { display: none; }
+  /* Three profile tabs share the width and stay inside the margins */
+  .up-tabs { padding: 0; }
+  .up-tabs .ap-tab-btn { flex: 1; padding: .75rem .25rem .65rem; text-align: center; font-size: .8125rem; }
 }
 /* Community feed: earlier picks as compact rows */
 .cp-feed-divider { font-size: .75rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 1.75rem 0 .25rem; }
@@ -5904,4 +5907,18 @@ a.wk-btn { text-decoration: none; }
   .al-act { flex-direction: row; gap: .45rem; min-height: 40px; padding: .5rem 1.1rem; border-radius: 999px; font-size: .875rem; }
   .al-more-row { margin: 0; padding: 0 0 .5rem; }
   .al-more-item { flex-basis: 128px; }
+}
+
+/* ══ Profile: Collection / Listen Later match Past picks ═════ */
+.profile-card-row { display: flex; align-items: flex-start; gap: .25rem; }
+.profile-card-row .profile-card-title { flex: 1; min-width: 0; }
+.profile-card-more { display: none; }
+@media (max-width: 767px) {
+  .profile-card-more {
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 32px; height: 26px; margin: -4px -8px 0 0; padding: 0;
+    background: none; border: none; border-radius: 6px;
+    color: var(--muted); font: inherit; font-size: .8rem; letter-spacing: 1px; line-height: 1; cursor: pointer;
+  }
+  .profile-card-more:active { background: var(--surface); color: var(--text); }
 }
