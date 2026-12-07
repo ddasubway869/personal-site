@@ -104,7 +104,7 @@ async function initHeader({ active = null } = {}) {
               <a href="/settings" class="user-menu-item">Settings</a>
               ${user.isSupporter
                 ? `<span class="user-menu-item user-menu-item--supporter">Supporter <span class="supporter-star">★</span></span>`
-                : `<button class="user-menu-item" id="hdr-support">Support ARVL <span class="supporter-star">★</span></button>`}
+                : ''}
               <button class="user-menu-item" id="hdr-logout">Sign out</button>
             </div>
           </div>
@@ -117,7 +117,6 @@ async function initHeader({ active = null } = {}) {
           </div>
         ` : `
           <button class="btn-nav" id="hdr-btn-login">Log in</button>
-          <button class="btn-nav btn-nav--join" id="hdr-btn-join">Join the club</button>
         `}
         ${themeSvg}
       </div>
@@ -624,7 +623,7 @@ async function initHeader({ active = null } = {}) {
     document.getElementById('hdr-btn-login').addEventListener('click', () => {
       window.dispatchEvent(new CustomEvent('hdr:login'));
     });
-    document.getElementById('hdr-btn-join').addEventListener('click', () => {
+    document.getElementById('hdr-btn-join')?.addEventListener('click', () => {
       window.dispatchEvent(new CustomEvent('hdr:join'));
     });
 
@@ -644,7 +643,7 @@ async function initHeader({ active = null } = {}) {
               <p class="form-status" id="login-status" aria-live="polite"></p>
             </form>
             <p class="modal-switch"><button class="link-btn" id="sw-to-forgot">Forgot password?</button></p>
-            <p class="modal-switch">No account? <button class="link-btn" id="sw-to-reg">Sign up</button></p>
+            <p class="modal-switch">ARVL is closing and is no longer accepting new members.</p>
           </div>
         </div>
         <div class="modal-overlay" id="modal-forgot" hidden>
@@ -662,14 +661,8 @@ async function initHeader({ active = null } = {}) {
         <div class="modal-overlay" id="modal-register" hidden>
           <div class="modal" role="dialog" aria-modal="true">
             <button class="modal-close" data-auth-close aria-label="Close">${closeSvg}</button>
-            <h2 class="modal-title">Join ARVL</h2>
-            <form id="form-register" novalidate>
-              <div class="field"><label for="r-username">Username</label><input id="r-username" type="text" placeholder="your_name" autocomplete="username" required /><span class="field-hint">3–20 characters, letters, numbers, _ or -</span></div>
-              <div class="field"><label for="r-email">Email</label><input id="r-email" type="email" placeholder="you@example.com" autocomplete="email" required /></div>
-              <div class="field"><label for="r-pass">Password</label><input id="r-pass" type="password" placeholder="At least 8 characters" autocomplete="new-password" required /></div>
-              <button type="submit" class="btn btn-submit">Join the club</button>
-              <p class="form-status" id="reg-status" aria-live="polite"></p>
-            </form>
+            <h2 class="modal-title">Sign-ups are closed</h2>
+            <p class="modal-switch">ARVL is closing and is no longer accepting new members.</p>
             <p class="modal-switch">Already a member? <button class="link-btn" id="sw-to-login">Log in</button></p>
           </div>
         </div>`;
@@ -681,7 +674,7 @@ async function initHeader({ active = null } = {}) {
       wrap.querySelectorAll('[data-auth-close]').forEach(b => b.addEventListener('click', _close));
       wrap.querySelectorAll('.modal-overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o) _close(); }));
       document.addEventListener('keydown', e => { if (e.key === 'Escape') _close(); });
-      document.getElementById('sw-to-reg').addEventListener('click',              () => { _close(); _open('modal-register'); });
+      document.getElementById('sw-to-reg')?.addEventListener('click',              () => { _close(); _open('modal-register'); });
       document.getElementById('sw-to-login').addEventListener('click',            () => { _close(); _open('modal-login'); });
       document.getElementById('sw-to-forgot').addEventListener('click',           () => { _close(); _open('modal-forgot'); });
       document.getElementById('sw-to-login-from-forgot').addEventListener('click',() => { _close(); _open('modal-login'); });
@@ -729,7 +722,7 @@ async function initHeader({ active = null } = {}) {
       });
 
       // Register submit
-      document.getElementById('form-register').addEventListener('submit', async e => {
+      document.getElementById('form-register')?.addEventListener('submit', async e => {
         e.preventDefault();
         const status = document.getElementById('reg-status');
         const btn    = e.target.querySelector('[type=submit]');
