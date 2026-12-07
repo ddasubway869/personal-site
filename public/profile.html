@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="apple-mobile-web-app-title" content="ARVL"/>
-  <link rel="stylesheet" href="/style.css?v=150"/>
+  <link rel="stylesheet" href="/style.css?v=151"/>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -50,6 +50,13 @@
   let _pop = null;
   const closePop = () => { if (_pop) { _pop.remove(); _pop = null; } };
 
+  function addedLine(a) {
+    if (!a.addedAt) return '';
+    const d = new Date(a.addedAt * 1000);
+    const opts = d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', year: 'numeric' };
+    return `<p class="profile-card-week">Added ${d.toLocaleDateString(undefined, opts)}</p>`;
+  }
+
   function overlayCard(a, removeTitle) {
     const genreLabel = a.genre ? (a.genre.includes(', ') ? a.genre.split(', ')[1] : a.genre) : '';
     return `
@@ -67,11 +74,14 @@
               <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </button>
           </div>
-          <button class="profile-card-mobile-btn">···</button>
         </div>
         <div class="profile-card-body">
-          <p class="profile-card-title">${esc(a.title)}</p>
+          <div class="profile-card-row">
+            <p class="profile-card-title">${esc(a.title)}</p>
+            <button class="profile-card-more" aria-label="Options for ${esc(a.title)}">···</button>
+          </div>
           <p class="profile-card-artist">${esc(a.artist)}</p>
+          ${addedLine(a)}
           ${genreLabel ? `<span class="genre-tag">${esc(genreLabel)}</span>` : ''}
         </div>
       </div>`;
@@ -90,6 +100,7 @@
             <p class="profile-card-title">${esc(a.title)}</p>
             <p class="profile-card-artist">${esc(a.artist)}</p>
             ${type === 'picks' && a.weekKey ? `<p class="profile-card-week">Week ${+String(a.weekKey).split('-W')[1]}</p>` : ''}
+            ${type !== 'picks' ? addedLine(a) : ''}
             ${type === 'picks' && a.note ? `<p class="profile-card-note">"${esc(a.note)}"</p>` : ''}
             ${genreLabel ? `<span class="genre-tag">${esc(genreLabel)}</span>` : ''}
           </div>
@@ -135,7 +146,7 @@
       } catch {}
     });
 
-    const mobileBtn = card.querySelector('.profile-card-mobile-btn');
+    const mobileBtn = card.querySelector('.profile-card-more');
     if (mobileBtn) {
       mobileBtn.addEventListener('click', e => {
         e.preventDefault(); e.stopPropagation();
@@ -382,7 +393,7 @@
         <a class="up-week-empty" href="/">You haven’t picked yet this week. Add one →</a>
       </section>` : '')}
 
-      <nav class="ap-tabs" style="margin-top:0">
+      <nav class="ap-tabs up-tabs" style="margin-top:0">
         <button class="ap-tab-btn ap-tab-btn--active" data-tab="picks">${weekPick ? 'Past picks' : 'Picks'} <span class="ap-tab-count">${pastPicks.length}</span></button>
         <button class="ap-tab-btn" data-tab="crate">Collection <span class="ap-tab-count">${_crate.length}</span></button>
         ${data.isSelf ? `<button class="ap-tab-btn" data-tab="later">Listen Later <span class="ap-tab-count">${_later.length}</span></button>` : ''}
@@ -390,15 +401,15 @@
 
       <div class="ap-tab-panel" id="up-tab-picks">
         <div id="pf-filter-picks"></div>
-        <div id="pf-grid-picks" class="pf-grid-picks">${albumGrid(pastPicks, 'picks', data.isSelf)}</div>
+        <div id="pf-grid-picks" class="pf-grid pf-grid-picks">${albumGrid(pastPicks, 'picks', data.isSelf)}</div>
       </div>
       <div class="ap-tab-panel" id="up-tab-crate" hidden>
         <div id="pf-filter-crate"></div>
-        <div id="pf-grid-crate">${albumGrid(_crate, 'crate', data.isSelf)}</div>
+        <div id="pf-grid-crate" class="pf-grid">${albumGrid(_crate, 'crate', data.isSelf)}</div>
       </div>
       <div class="ap-tab-panel" id="up-tab-later" hidden>
         <div id="pf-filter-later"></div>
-        <div id="pf-grid-later">${albumGrid(_later, 'later', data.isSelf)}</div>
+        <div id="pf-grid-later" class="pf-grid">${albumGrid(_later, 'later', data.isSelf)}</div>
       </div>
     `;
 
@@ -490,12 +501,12 @@
       _pcSheetAlbum  = album;
       _pcSheetRemoveFn = removeFn;
       document.getElementById('pc-sheet-remove-label').textContent = removeLabel;
-      const bg = album.coverUrl ? `style="background-image:url('${album.coverUrl}')"` : '';
+      const bg = album.coverUrl ? `style="background-image:url('${esc(album.coverUrl)}')"` : '';
       document.getElementById('pc-sheet-album').innerHTML = `
         <div class="sr-sheet-art" ${bg}></div>
         <div class="sr-sheet-meta">
-          <p class="sr-sheet-title">${album.title}</p>
-          <p class="sr-sheet-artist">${album.artist}</p>
+          <p class="sr-sheet-title">${esc(album.title)}</p>
+          <p class="sr-sheet-artist">${esc(album.artist)}</p>
         </div>`;
       const overlay = document.getElementById('pc-sheet-overlay');
       const sheet   = document.getElementById('pc-sheet');

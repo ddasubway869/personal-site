@@ -58,11 +58,12 @@ router.get('/:username', requireAuth, async (req, res) => {
                 a.artist,
                 a.cover_url    AS coverUrl,
                 a.release_year AS releaseYear,
-                a.genre
+                a.genre,
+                c.created_at   AS addedAt
          FROM   crates c
          JOIN   albums a ON a.id = c.album_id
          WHERE  c.user_id = ?
-         ORDER  BY a.artist ASC, a.title ASC`,
+         ORDER  BY c.created_at DESC, c.id DESC`,
         user.id
       ),
       isSelf ? db.all(
@@ -71,7 +72,8 @@ router.get('/:username', requireAuth, async (req, res) => {
                 a.artist,
                 a.cover_url    AS coverUrl,
                 a.release_year AS releaseYear,
-                a.genre
+                a.genre,
+                ll.created_at  AS addedAt
          FROM   listen_later ll
          JOIN   albums a ON a.id = ll.album_id
          WHERE  ll.user_id = ?
