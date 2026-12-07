@@ -195,6 +195,91 @@ router.get('/recent', async (req, res) => {
   }
 });
 
+// ── GET /recommendations/week?w=YYYY-Www ─────────────────
+// One week's picks, oldest first (defaults to the current week).
+// Members get the picker, note and who's listening; logged-out visitors get
+// album details only (same visibility as before the home page redesign).
+const WEEK_RE = /^\d{4}-W\d{2}$/;
+
+router.get('/week', async (req, res) => {
+  const weekKey = WEEK_RE.test(req.query.w || '') ? req.query.w : isoWeekKey();
+  const me      = req.session.userId || null;
+  try {
+    const db    = await getDb();
+    const picks = await db.all(
+      `SELECT r.id, a.id AS albumId, a.spotify_id AS spotifyId, a.title, a.artist, a.cover_url AS coverUrl,
+              r.note, r.user_id AS userId,
+              COALESCE(u.username, SUBSTR(u.email, 1, INSTR(u.email, '@') - 1)) AS username
+       FROM   recommendations r
+       JOIN   albums a ON a.id = r.album_id
+       JOIN   users  u ON u.id = r.user_id
+       WHERE  r.week_key = ?
+       ORDER  BY r.created_at`,
+      weekKey
+    );
+
+    const out = [];
+    for (const p of picks) {
+      const base = { spotifyId: p.spotifyId, title: p.title, artist: p.artist, coverUrl: p.coverUrl };
+      if (!me) { out.push(base); continue; }
+      const listeners = await db.all(
+        `SELECT l.user_id AS userId,
+                COALESCE(u.username, SUBSTR(u.email, 1, INSTR(u.email, '@') - 1)) AS username
+         FROM   listens l JOIN users u ON u.id = l.user_id
+         WHERE  l.album_id = ? AND l.week_key = ?
+         ORDER  BY l.created_at DESC`,
+        p.albumId, weekKey
+      );
+      out.push({
+        ...base,
+        username:      p.username,
+        note:          p.note,
+        isMine:        p.userId === me,
+        listenerCount: listeners.length,
+        listeners:     listeners.filter(l => l.userId !== me).slice(0, 2).map(l => l.username),
+        iListened:     listeners.some(l => l.userId === me),
+      });
+    }
+    res.json({ weekKey, current: weekKey === isoWeekKey(), members: !!me, picks: out });
+  } catch (err) {
+    console.error('Week picks error:', err.message);
+    res.status(500).json({ error: 'Server error.' });
+  }
+});
+
+// ── GET /recommendations/weeks?before=YYYY-Www&limit=6 ───
+// Previous weeks that have picks, newest first, each with its picks.
+router.get('/weeks', async (req, res) => {
+  const before = WEEK_RE.test(req.query.before || '') ? req.query.before : isoWeekKey();
+  const limit  = Math.min(Math.max(parseInt(req.query.limit, 10) || 6, 1), 20);
+  const me     = req.session.userId || null;
+  try {
+    const db    = await getDb();
+    const weeks = await db.all(
+      `SELECT week_key AS weekKey, COUNT(*) AS count FROM recommendations
+       WHERE week_key < ? GROUP BY week_key ORDER BY week_key DESC LIMIT ?`,
+      before, limit
+    );
+    for (const w of weeks) {
+      const picks = await db.all(
+        `SELECT a.spotify_id AS spotifyId, a.title, a.artist, a.cover_url AS coverUrl,
+                COALESCE(u.username, SUBSTR(u.email, 1, INSTR(u.email, '@') - 1)) AS username
+         FROM   recommendations r
+         JOIN   albums a ON a.id = r.album_id
+         JOIN   users  u ON u.id = r.user_id
+         WHERE  r.week_key = ?
+         ORDER  BY r.created_at`,
+        w.weekKey
+      );
+      w.picks = me ? picks : picks.map(({ username, ...rest }) => rest);
+    }
+    res.json({ members: !!me, weeks });
+  } catch (err) {
+    console.error('Past weeks error:', err.message);
+    res.status(500).json({ error: 'Server error.' });
+  }
+});
+
 // ── GET /recommendations/me ───────────────────────────────
 // Returns the current user's recommendation for the current week (if any).
 router.get('/me', requireAuth, async (req, res) => {
