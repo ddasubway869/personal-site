@@ -5608,3 +5608,25 @@ html.light .cp-status-badge--resolved { color: #15803d; border-color: #15803d; b
   .bn-tab--plus { flex-direction: column; gap: 3px; color: var(--text); font-size: .65rem; font-weight: 600; }
   .bn-plus-circle { width: 34px; height: 34px; }
 }
+
+/* ══ Smooth taps ═════════════════════════════════════════════ */
+/* No blue flash box on tap, anywhere */
+html { -webkit-tap-highlight-color: transparent; }
+
+/* Soft press feedback instead: covers ease down a touch and dim */
+.wk-cover, .pw-cover, .yp-thumb, .profile-card-cover, .rp-cover, .lb-card-cover,
+.ap-also-by-cover, .cp-activity-cover, .nd-cover, .sp-list-cover, .pick-cover, .bn-result-art,
+.wk-btn, .yp-add, .yp-status, .pw-more {
+  transition: transform .18s cubic-bezier(.2,.8,.2,1), opacity .18s ease, border-color .15s, background .15s;
+}
+@media (hover: none) {
+  :is(a, button):active :is(.wk-cover, .pw-cover, .yp-thumb, .profile-card-cover, .rp-cover, .lb-card-cover,
+    .ap-also-by-cover, .cp-activity-cover, .nd-cover, .sp-list-cover, .pick-cover, .bn-result-art),
+  :is(.wk-cover, .pw-cover, .profile-card-cover, .rp-cover, .lb-card-cover, .ap-also-by-cover,
+    .cp-activity-cover, .nd-cover, .sp-list-cover, .pick-cover):active {
+    transform: scale(.96); opacity: .85;
+  }
+  .wk-btn:active:not(:disabled), .yp-add:active, .yp-status:active, .pw-more:active { transform: scale(.97); }
+  /* Text links just dim briefly instead of flashing */
+  .wk-album:active, .pw-item:active .pw-album, .wk-by a:active, .wk-listeners a:active { opacity: .6; }
+}
