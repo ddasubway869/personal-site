@@ -262,6 +262,10 @@ async function getDb() {
     'ALTER TABLE community_replies ADD COLUMN in_reply_to INTEGER REFERENCES community_replies(id) ON DELETE SET NULL',
     'ALTER TABLE community_replies ADD COLUMN edited_at INTEGER',
     'ALTER TABLE community_posts ADD COLUMN edited_at INTEGER',
+    // Album comments: edit marks and reply-to-a-reply
+    'ALTER TABLE comments ADD COLUMN edited_at INTEGER',
+    'ALTER TABLE comment_replies ADD COLUMN edited_at INTEGER',
+    'ALTER TABLE comment_replies ADD COLUMN in_reply_to INTEGER REFERENCES comment_replies(id) ON DELETE SET NULL',
   ]) {
     try { await _db.run(stmt); } catch { /* column already exists */ }
   }

@@ -4,6 +4,20 @@ function esc(str) {
   return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+// Reply / mention notifications: where they link and what they say.
+// Album comment activity carries spotifyId; Discussion activity carries postId.
+function replyNotifHref(n) {
+  if (n.spotifyId) return `/album/${encodeURIComponent(n.spotifyId)}#comment-${n.commentId}`;
+  return `/community?post=${n.postId}${n.replyId ? `&reply=${n.replyId}` : ''}`;
+}
+function replyNotifText(n) {
+  const where = n.albumTitle ? ` on <em>${esc(n.albumTitle)}</em>` : '';
+  if (n.reason === 'post_reply')    return 'replied to your post';
+  if (n.reason === 'comment_reply') return 'replied to your comment' + where;
+  if (n.reason === 'reply')         return 'replied to you' + where;
+  return 'mentioned you' + where;
+}
+
 function relativeTime(ts) {
   const diff = Math.floor(Date.now() / 1000) - ts;
   if (diff < 60)         return 'just now';
@@ -864,10 +878,10 @@ async function initHeader({ active = null } = {}) {
 
         if (n._type === 'mention') {
           return `
-            <a href="/community?post=${n.postId}${n.replyId ? `&reply=${n.replyId}` : ''}" class="nd-row">
+            <a href="${replyNotifHref(n)}" class="nd-row">
               <div class="nd-avatar">${initial}</div>
               <div class="nd-body">
-                <p class="nd-text"><strong>${esc(n.fromUsername)}</strong> ${n.reason === 'post_reply' ? 'replied to your post' : n.reason === 'reply' ? 'replied to you' : 'mentioned you'}</p>
+                <p class="nd-text"><strong>${esc(n.fromUsername)}</strong> ${replyNotifText(n)}</p>
                 <p class="nd-snippet">${esc(n.body.length > 70 ? n.body.slice(0, 70) + '…' : n.body)}</p>
                 <p class="nd-time">${relativeTime(n.createdAt)}</p>
               </div>

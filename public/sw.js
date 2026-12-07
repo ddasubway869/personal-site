@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE  = 'arvl-v73';
+const CACHE  = 'arvl-v74';
 const SHELL  = [
   '/',
   '/style.css',

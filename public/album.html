@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="apple-mobile-web-app-title" content="ARVL"/>
-  <link rel="stylesheet" href="/style.css?v=149"/>
+  <link rel="stylesheet" href="/style.css?v=150"/>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -21,8 +21,8 @@
 </head>
 <body>
   <header id="site-header"></header>
-  <main class="page-container" id="page-main">
-    <p class="ap-loading">Loading…</p>
+  <main class="page-container al-page" id="page-main">
+    <p class="al-loading">Loading…</p>
   </main>
   <!-- Pick note modal -->
   <div class="modal-overlay" id="modal-pick-note" hidden>
@@ -71,11 +71,13 @@
     </div>
   </div>
 
-  <script src="/js/common.js?v=12"></script>
+
+  <script src="/js/common.js?v=13"></script>
   <script>
   'use strict';
 
-  const spotifyId = location.pathname.split('/').filter(Boolean).pop();
+  const spotifyId = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop());
+  const apiBase   = `/albums/${encodeURIComponent(spotifyId)}`;
 
   const SUBGENRES = {
     'Hip-Hop':        ['Trap', 'Boom Bap', 'G-Funk', 'Drill', 'Conscious Rap', 'Mumble Rap', 'Lo-Fi Hip-Hop', 'Jazz Rap', 'Southern Rap', 'Crunk', 'Bounce', 'Emo Rap', 'Alternative', 'Experimental', 'Chillhop'],
@@ -94,696 +96,731 @@
     'Punk':           ['Hardcore', 'Post-Hardcore', 'Post-Punk', 'Goth', 'Crust Punk', 'Horror Punk', 'Pop-Punk', 'Emo', 'Skate Punk', 'Street Punk', 'Anarcho-Punk', 'Psychobilly'],
   };
 
-  const thumbUpSvg = `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><rect x="2" y="11" width="4" height="11" rx="1"/></svg>`;
+  const ICON = {
+    play:  `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><polygon points="6,3 20,12 6,21"/></svg>`,
+    pick:  `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12,2.5 15,8.8 21.8,9.6 16.8,14.3 18.1,21 12,17.7 5.9,21 7.2,14.3 2.2,9.6 9,8.8"/></svg>`,
+    plus:  `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+    check: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="5,13 10,18 19,7"/></svg>`,
+    clock: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12,7 12,12 15,15"/></svg>`,
+    thumb: `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><rect x="2" y="11" width="4" height="11" rx="1"/></svg>`,
+    tpPlay:  `<svg class="tpb-play"  viewBox="0 0 24 24" width="9" height="9" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>`,
+    tpPause: `<svg class="tpb-pause" viewBox="0 0 24 24" width="9" height="9" fill="currentColor"><rect x="5" y="3" width="4" height="18"/><rect x="15" y="3" width="4" height="18"/></svg>`,
+  };
 
+  const TRACKS_SHOWN = 5;
+  let me    = null;   // logged-in user or null
+  let data  = null;   // GET /albums/:id response
+  let album = null;
+
+  // Safe CSS background for a cover URL from Spotify/Deezer
+  function bg(url) {
+    return url ? `style="background-image:url(&quot;${esc(String(url).replace(/["\\()\s]/g, encodeURIComponent))}&quot;)"` : '';
+  }
   function fmtDuration(ms) {
     if (!ms) return '';
     const s = Math.floor(ms / 1000);
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
-
-  // ── Like button wiring ──────────────────────────────────
-  function wireLikeBtns(container) {
-    container.querySelectorAll('.btn-like').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const url     = btn.dataset.likeUrl;
-        const liked   = btn.dataset.liked === '1';
-        const count   = parseInt(btn.dataset.likeCount, 10) || 0;
-        const newLiked = !liked;
-        const newCount = newLiked ? count + 1 : Math.max(0, count - 1);
-        btn.dataset.liked      = newLiked ? '1' : '0';
-        btn.dataset.likeCount  = newCount;
-        btn.classList.toggle('btn-like--active', newLiked);
-        btn.querySelector('.btn-like-count').textContent = newCount > 0 ? newCount : '';
-        try {
-          const r = await fetch(url, { method: 'POST' });
-          if (!r.ok) throw new Error();
-          const d = await r.json();
-          btn.dataset.liked     = d.liked ? '1' : '0';
-          btn.dataset.likeCount = d.count;
-          btn.classList.toggle('btn-like--active', d.liked);
-          btn.querySelector('.btn-like-count').textContent = d.count > 0 ? d.count : '';
-        } catch {
-          // Roll back
-          btn.dataset.liked     = liked ? '1' : '0';
-          btn.dataset.likeCount = count;
-          btn.classList.toggle('btn-like--active', liked);
-          btn.querySelector('.btn-like-count').textContent = count > 0 ? count : '';
-        }
-      });
-    });
+  function userLink(u) { return `<a href="/u/${encodeURIComponent(u)}" class="username-link">${esc(u)}</a>`; }
+  function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
+  function hiRes(url) {
+    return url ? url.replace('/ab67616d00001e02', '/ab67616d0000b273').replace('/250x250-', '/500x500-') : null;
+  }
+  function likeBtn(url, count, isLiked) {
+    if (me) {
+      return `<button class="btn-like al-like${isLiked ? ' btn-like--active' : ''}" data-like-url="${url}" data-like-count="${count||0}" data-liked="${isLiked?'1':'0'}" aria-label="Like">${ICON.thumb}<span class="btn-like-count">${count > 0 ? count : ''}</span></button>`;
+    }
+    return count > 0 ? `<span class="cp-like-count-static">${count}</span>` : '';
   }
 
-  // ── Comment rendering ───────────────────────────────────
-  function commentHtml(c, me) {
-    return `
-      <div class="comment-item" data-id="${c.id}">
-        <div class="comment-meta">
-          <a href="/u/${esc(c.username)}" class="username-link">${esc(c.username)}${c.isSupporter ? '<span class="supporter-star" title="ARVL Supporter">★</span>' : ''}</a>
-          <span class="cp-time">${relativeTime(c.createdAt)}</span>
-        </div>
-        <p class="comment-body">${esc(c.body)}</p>
-        <div class="comment-actions">
-          ${me ? `<button class="btn-like${c.isLiked ? ' btn-like--active' : ''}" data-like-url="/likes/comments/${c.id}" data-like-count="${c.likeCount||0}" data-liked="${c.isLiked?'1':'0'}" aria-label="Like">${thumbUpSvg}<span class="btn-like-count">${c.likeCount > 0 ? c.likeCount : ''}</span></button>` : (c.likeCount > 0 ? `<span class="cp-like-count-static">${c.likeCount}</span>` : '')}
-        </div>
-      </div>`;
-  }
-
-  // ── Render page ─────────────────────────────────────────
-  function renderPage(data, me) {
-    const { album, tracks, weekPickCount, comments, appleMusicUrl, description, descriptionSource, pickNotes, isInCrate, isInListenLater, weekPickers, totalPickCount, totalSaveCount, totalListenLaterCount } = data;
+  // ── Page skeleton ──────────────────────────────────────
+  function renderPage() {
     document.title = `${album.title} — ARVL`;
-
-    const artistLinks = (album.artists && album.artists.length
-      ? album.artists.map(a => `<span class="ap-artist-name">${esc(a.name)}</span>`).join(', ')
-      : esc(album.artist));
-
-    const previewBtnHtml = `
-      <button class="track-play-btn track-play-btn--placeholder" aria-hidden="true" tabindex="-1">
-        <svg class="tpb-play"  viewBox="0 0 24 24" width="9" height="9" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
-        <svg class="tpb-pause" viewBox="0 0 24 24" width="9" height="9" fill="currentColor"><rect x="5" y="3" width="4" height="18"/><rect x="15" y="3" width="4" height="18"/></svg>
-      </button>`;
-    const trackRows = (tracks || []).map(t => `
-      <div class="track-row" data-track-name="${esc(t.name.toLowerCase())}">
-        ${previewBtnHtml}
-        <span class="track-num">${t.trackNumber}</span>
-        <div class="track-info">
-          <span class="track-name">${esc(t.name)}</span>
-          ${t.artist !== album.artist ? `<span class="track-feat">${esc(t.artist)}</span>` : ''}
-        </div>
-        <span class="track-duration">${fmtDuration(t.durationMs)}</span>
-      </div>`).join('');
-
-    const playBtnHtml = `
-      <button class="btn-play" id="ap-play-btn" title="Stream">
-        <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
-      </button>`;
-
-    const genreDisplay = album.genre
-      ? (album.genre.includes(', ') ? album.genre.split(', ')[1] : album.genre)
-      : null;
-
-    const hiResCover = album.coverUrl
-      ? album.coverUrl
-          .replace('/ab67616d00001e02', '/ab67616d0000b273')  // Spotify 300→640
-          .replace('/250x250-', '/500x500-')                   // Deezer 250→500
-      : null;
+    const genreDisplay = album.genre ? (album.genre.includes(', ') ? album.genre.split(', ')[1] : album.genre) : null;
     const main = document.getElementById('page-main');
     main.innerHTML = `
-      <div class="ap-above-fold">
-      <div class="ap-hero">
-        ${hiResCover ? `<div class="ap-cover ap-cover--page ap-stagger" style="background-image:url('${esc(hiResCover)}');animation-delay:0ms"></div>` : ''}
-        <div class="ap-meta ap-stagger" style="animation-delay:80ms">
-          <h1 class="ap-title">${esc(album.title)}</h1>
-          <p class="ap-artist">${artistLinks}</p>
-          ${album.releaseYear ? `<p class="ap-sub">${esc(album.releaseYear)}</p>` : ''}
-          ${genreDisplay
-            ? `<span class="genre-tag" id="ap-genre-display">${esc(genreDisplay)}</span>`
-            : (me ? `<button class="ap-tag-genre-btn" id="ap-tag-genre-btn">+ Tag Genre</button>` : '')}
+      <section class="al-hero">
+        <div class="al-cover" ${bg(hiRes(album.coverUrl))} role="img" aria-label="${esc(album.title)} cover"></div>
+        <div class="al-meta">
+          <h1 class="al-title">${esc(album.title)}</h1>
+          <p class="al-artist">${esc(album.artists?.length ? album.artists.map(a => a.name).join(', ') : album.artist)}</p>
+          <p class="al-sub">
+            ${album.releaseYear ? `<span>${esc(album.releaseYear)}</span>` : ''}
+            ${genreDisplay ? `<span class="genre-tag" id="al-genre">${esc(genreDisplay)}</span>`
+              : (me ? `<button class="al-tag-genre" id="al-tag-genre">+ Tag genre</button>` : '')}
+          </p>
+          <p class="al-stats" id="al-stats"></p>
         </div>
-      </div>
+      </section>
 
       ${!album.genre && me ? `
-      <div class="ap-genre-picker" id="ap-genre-picker" hidden>
-        <p class="ap-genre-picker-label">Select a genre for this album</p>
-        <div class="genre-pill-group" id="ap-gp-pills">
+      <div class="al-genre-picker" id="al-genre-picker" hidden>
+        <p class="al-genre-picker-label">Pick a genre for this album</p>
+        <div class="genre-pill-group" id="al-gp-pills">
           ${Object.keys(SUBGENRES).map(g => `<button type="button" class="genre-pill" data-genre="${esc(g)}">${esc(g)}</button>`).join('')}
         </div>
-        <div class="genre-subfilters" id="ap-gp-subpills" style="display:none;margin-top:.5rem"></div>
-        <input type="hidden" id="ap-gp-value" value="">
-        <div class="ap-genre-picker-actions">
-          <button class="btn btn-solid" id="ap-gp-save" disabled>Save genre</button>
-          <button class="btn btn-ghost" id="ap-gp-cancel">Cancel</button>
+        <div class="genre-subfilters" id="al-gp-subpills" style="display:none;margin-top:.5rem"></div>
+        <div class="al-genre-picker-actions">
+          <button class="btn btn-solid" id="al-gp-save" disabled>Save genre</button>
+          <button class="btn btn-ghost" id="al-gp-cancel">Cancel</button>
         </div>
-        <p class="form-status" id="ap-gp-status" aria-live="polite"></p>
+        <p class="form-status" id="al-gp-status" aria-live="polite"></p>
       </div>` : ''}
 
-      <div class="ap-action-bar ap-stagger" style="animation-delay:160ms">
-        <div class="ap-action-left"></div>
-        <div class="ap-actions">
-          ${me ? `
-            <button class="btn-pick btn-pick--solid ap-desktop-action" id="ap-rec-btn" data-spotify-id="${esc(album.spotifyId)}">Recommend</button>` : ''}
-          ${playBtnHtml}
-          ${me ? `
-            <button class="btn-add ap-desktop-action ${isInCrate ? 'btn-add--active' : ''}" id="ap-add-btn" title="Add to collection">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                <g class="icon-plus"><line x1="12" y1="4" x2="12" y2="20"/><line x1="4" y1="12" x2="20" y2="12"/></g>
-                <polyline class="icon-check" points="4,13 9,18 20,7"/>
-              </svg>
-            </button>
-            <button class="btn-ll ap-desktop-action ${isInListenLater ? 'btn-ll--active' : ''}" id="ap-ll-btn" title="Listen later">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12,7 12,12 15,15"/></svg>
-            </button>
-            <button class="ap-mobile-plus" id="ap-mobile-plus">+</button>` : ''}
-        </div>
+      <div class="al-actions" id="al-actions"></div>
+      <p class="al-pick-hint" id="al-pick-hint" hidden></p>
+
+      <section class="al-week" id="al-week" hidden></section>
+
+      <section class="al-sec" id="al-notes" hidden></section>
+
+      <section class="al-sec" id="al-comments">
+        <h2 class="al-h">Comments <span class="al-h-count" id="al-comment-count"></span></h2>
+        ${me ? `
+          <form class="al-comment-form" id="al-comment-form">
+            <textarea class="cp-reply-input al-comment-input" id="al-comment-input" placeholder="What did you think?" maxlength="1000" rows="2"></textarea>
+            <div class="cp-reply-form-footer">
+              <button type="submit" class="btn btn-solid cp-reply-submit">Post</button>
+              <p class="form-status cp-reply-status" id="al-comment-status" aria-live="polite"></p>
+            </div>
+          </form>` : `
+          <div class="al-gate">
+            <p>Join ARVL to comment and pick albums.</p>
+            <div class="al-gate-btns">
+              <button class="btn btn-solid" onclick="window.dispatchEvent(new CustomEvent('hdr:join'))">Join the club</button>
+              <button class="btn btn-ghost" onclick="window.dispatchEvent(new CustomEvent('hdr:login'))">Log in</button>
+            </div>
+          </div>`}
+        <div class="al-comment-list" id="al-comment-list"><p class="al-empty">Loading comments…</p></div>
+      </section>
+
+      <section class="al-sec" id="al-tracks"></section>
+      <section class="al-sec" id="al-about" hidden></section>
+      <section class="al-sec" id="al-more" hidden></section>`;
+    main.classList.add('page-loaded');
+
+    renderStats();
+    renderActions();
+    renderWeek();
+    renderNotes();
+    renderTracks();
+    renderAbout();
+    setupMoreBy();
+    wireGenreTagging();
+    wireMain(main);
+  }
+
+  // ── All-time stats line ─────────────────────────────────
+  function renderStats() {
+    const parts = [];
+    if (data.totalPickCount) parts.push(`<button class="al-stat-btn" data-act="pickers">Picked ${data.totalPickCount === 1 ? 'once' : data.totalPickCount + ' times'}</button>`);
+    if (data.totalSaveCount) parts.push(`<span>${plural(data.totalSaveCount, 'collection', 'collections')}</span>`);
+    const el = document.getElementById('al-stats');
+    el.innerHTML = parts.join('<span class="al-dot">·</span>');
+    el.hidden = !parts.length;
+  }
+
+  // ── Actions: Stream · Pick · Collection · Later ─────────
+  function pickState() {
+    if (!me) return 'out';
+    if (!data.myPick) return 'open';
+    return data.myPick.isThis ? 'mine' : 'used';
+  }
+  function renderActions() {
+    const st   = pickState();
+    const pick = st === 'open' ? `<button class="al-act al-act--pick" data-act="pick">${ICON.pick}<span>Pick</span></button>`
+               : st === 'mine' ? `<button class="al-act al-act--pick al-act--on" data-act="edit-note">${ICON.check}<span>Your pick</span></button>`
+               : '';
+    document.getElementById('al-actions').innerHTML = `
+      <button class="al-act al-act--stream" data-act="stream">${ICON.play}<span>Stream</span></button>
+      ${pick}
+      ${me ? `
+        <button class="al-act${data.isInCrate ? ' al-act--on' : ''}" data-act="crate" aria-pressed="${!!data.isInCrate}">${data.isInCrate ? ICON.check : ICON.plus}<span>Collection</span></button>
+        <button class="al-act${data.isInListenLater ? ' al-act--on' : ''}" data-act="later" aria-pressed="${!!data.isInListenLater}">${data.isInListenLater ? ICON.check : ICON.clock}<span>Later</span></button>` : ''}`;
+    document.getElementById('al-actions').dataset.count = document.querySelectorAll('#al-actions .al-act').length;
+
+    const hint = document.getElementById('al-pick-hint');
+    if (st === 'used') {
+      hint.innerHTML = `You picked <a href="/album/${encodeURIComponent(data.myPick.spotifyId)}">${esc(data.myPick.title)}</a> this week. Your next pick opens in ${timeUntilReset()}.`;
+      hint.hidden = false;
+    } else if (st === 'mine') {
+      hint.innerHTML = data.myPick.note ? '' : `This is your pick this week. <button class="al-link-btn" data-act="edit-note">Add a note</button> so people know why.`;
+      hint.hidden = !hint.innerHTML;
+    } else {
+      hint.hidden = true;
+    }
+  }
+
+  // ── This week: who picked it, who's listening ───────────
+  function listenersLine() {
+    const others = data.listenerCount - (data.iListened ? 1 : 0);
+    const names  = (data.listeners || []).map(userLink);
+    if (data.iListened) return others <= 0 ? "You're listening" : `You and ${plural(others, 'other', 'others')} are listening`;
+    if (others <= 0) return '';
+    if (others === 1) return `${names[0]} is listening`;
+    if (others === 2 && names.length === 2) return `${names[0]} and ${names[1]} are listening`;
+    return `${names[0]} and ${others - 1} others are listening`;
+  }
+  function renderWeek() {
+    const el    = document.getElementById('al-week');
+    const picks = data.weekPicks || [];
+    if (!picks.length) { el.hidden = true; return; }
+    const mine   = picks.some(p => p.isMine);
+    const others = picks.filter(p => !p.isMine).map(p => userLink(p.username));
+    const by = mine
+      ? (others.length ? `Your pick, also picked by ${others.join(', ')}` : 'Your pick')
+      : `Picked by ${others.join(', ')}`;
+    const canListen = me && !mine;
+    el.innerHTML = `
+      <p class="al-eyebrow">This week on ARVL</p>
+      <p class="al-week-by">${by}</p>
+      <p class="al-week-listeners" id="al-week-listeners">${listenersLine()}</p>
+      ${canListen ? `<button class="wk-btn wk-btn--listen${data.iListened ? ' wk-btn--on' : ''}" data-act="listen"${data.iListened ? ' disabled' : ''}>${data.iListened ? '✓ Listening' : "🎧 I'm listening"}</button>` : ''}`;
+    el.hidden = false;
+  }
+
+  // ── Why members picked this ─────────────────────────────
+  function renderNotes() {
+    const el    = document.getElementById('al-notes');
+    const notes = data.pickNotes || [];
+    if (!notes.length) { el.hidden = true; return; }
+    el.innerHTML = `
+      <h2 class="al-h">Why members picked this</h2>
+      ${notes.map(n => {
+        const mine = me && me.username === n.username;
+        return `
+        <figure class="al-note">
+          <blockquote class="al-note-text">${esc(n.note)}</blockquote>
+          <figcaption class="cp-thread-actions al-note-by">
+            <span>${userLink(n.username)}${n.isSupporter ? '<span class="supporter-star" title="ARVL Supporter">★</span>' : ''}</span>
+            ${mine ? `<button class="cp-text-btn" data-act="edit-note">Edit note</button>` : likeBtn(`/likes/recommendations/${n.id}`, n.likeCount, n.isLiked)}
+          </figcaption>
+        </figure>`;
+      }).join('')}`;
+    el.hidden = false;
+  }
+
+  // ── Tracklist (first few, then "show all") ──────────────
+  function renderTracks() {
+    const el     = document.getElementById('al-tracks');
+    const tracks = data.tracks || [];
+    if (!tracks.length) { el.innerHTML = `<h2 class="al-h">Tracklist</h2><p class="al-empty">No tracks available.</p>`; return; }
+    const total = tracks.reduce((s, t) => s + (t.durationMs || 0), 0);
+    const mins  = Math.round(total / 60000);
+    el.innerHTML = `
+      <h2 class="al-h">Tracklist <span class="al-h-count">${plural(tracks.length, 'track', 'tracks')}${mins ? ` · ${mins} min` : ''}</span></h2>
+      <div class="al-track-list${tracks.length > TRACKS_SHOWN + 1 ? ' al-track-list--folded' : ''}">
+        ${tracks.map((t, i) => `
+          <div class="track-row al-track" data-track-name="${esc(t.name.toLowerCase())}"${i >= TRACKS_SHOWN ? ' data-extra' : ''}>
+            <button class="track-play-btn track-play-btn--placeholder" aria-hidden="true" tabindex="-1">${ICON.tpPlay}${ICON.tpPause}</button>
+            <span class="track-num">${esc(t.trackNumber)}</span>
+            <div class="track-info">
+              <span class="track-name">${esc(t.name)}</span>
+              ${t.artist && t.artist !== album.artist ? `<span class="track-feat">${esc(t.artist)}</span>` : ''}
+            </div>
+            <span class="track-duration">${fmtDuration(t.durationMs)}</span>
+          </div>`).join('')}
       </div>
+      ${tracks.length > TRACKS_SHOWN + 1 ? `<button class="al-more-btn" data-act="all-tracks">Show all ${tracks.length} tracks</button>` : ''}`;
+    loadPreviews();
+  }
 
-      <div class="ap-mobile-bar ap-stagger" style="animation-delay:160ms">
-        <div class="ap-mobile-bar-row">
-          <button class="ap-mobile-act-btn" id="ap-mob-stream">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
-            <span>Stream</span>
-          </button>
-          ${me ? `
-          <button class="ap-mobile-act-btn ${isInCrate ? 'ap-mobile-act-btn--active' : ''}" id="ap-mob-crate">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <g class="icon-plus"><line x1="12" y1="4" x2="12" y2="20"/><line x1="4" y1="12" x2="20" y2="12"/></g>
-              <polyline class="icon-check" points="4,13 9,18 20,7"/>
-            </svg>
-            <span>Collection</span>
-          </button>
-          <button class="ap-mobile-act-btn ${isInListenLater ? 'ap-mobile-act-btn--active' : ''}" id="ap-mob-ll">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12,7 12,12 15,15"/></svg>
-            <span>Listen Later</span>
-          </button>` : ''}
+  // ── About (clamped) ─────────────────────────────────────
+  function renderAbout() {
+    if (!data.description) return;
+    const el = document.getElementById('al-about');
+    el.innerHTML = `
+      <h2 class="al-h">${data.descriptionSource === 'album' ? 'About this album' : `About ${esc(album.artist.split(',')[0].trim())}`}</h2>
+      <p class="al-about-text al-about-text--clamped">${esc(data.description)}</p>
+      <button class="al-more-btn" data-act="about-more" hidden>Read more</button>`;
+    el.hidden = false;
+    const p = el.querySelector('.al-about-text');
+    requestAnimationFrame(() => { if (p.scrollHeight > p.clientHeight + 4) el.querySelector('[data-act="about-more"]').hidden = false; });
+  }
+
+  // ── More by this artist (loads when scrolled near) ──────
+  function setupMoreBy() {
+    const el = document.getElementById('al-more');
+    const artist = album.artist.split(',')[0].trim();
+    let started = false;
+    const load = async () => {
+      if (started) return; started = true;
+      try {
+        const r = await fetch(`/albums/also-by?artist=${encodeURIComponent(album.artist)}&exclude=${encodeURIComponent(album.title)}`);
+        const d = await r.json();
+        if (!d.albums?.length) return;
+        el.innerHTML = `
+          <h2 class="al-h">More by ${esc(artist)}</h2>
+          <div class="al-more-row">
+            ${d.albums.slice(0, 12).map(a => `
+              <a class="al-more-item" href="/album/${encodeURIComponent(a.spotifyId)}">
+                <span class="al-more-cover" ${bg(a.coverUrl)}></span>
+                <span class="al-more-title">${esc(a.title)}</span>
+                ${a.releaseYear ? `<span class="al-more-year">${esc(a.releaseYear)}</span>` : ''}
+              </a>`).join('')}
+          </div>`;
+        el.hidden = false;
+      } catch {}
+    };
+    if ('IntersectionObserver' in window) {
+      const sentinel = document.getElementById('al-tracks');
+      const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); load(); } }, { rootMargin: '400px' });
+      io.observe(sentinel);
+    } else load();
+  }
+
+  // ── Comments ────────────────────────────────────────────
+  function editedMark(t) { return t ? '<span class="cp-edited">· edited</span>' : ''; }
+  function ownActions(kind, item) {
+    const canEdit   = !!item.isMine;
+    const canDelete = !!item.isMine || !!me?.isAdmin;
+    if (!canEdit && !canDelete) return '';
+    return `<span class="cp-own-actions">`
+         + (canEdit   ? `<button class="cp-text-btn" data-act="edit-${kind}">Edit</button>` : '')
+         + (canDelete ? `<button class="cp-text-btn cp-text-btn--danger" data-act="delete-${kind}">Delete</button>` : '')
+         + `</span>`;
+  }
+  function replyHtml(r) {
+    return `
+      <div class="cp-reply cp-reply--child al-reply" data-reply-id="${r.id}" data-username="${esc(r.username)}">
+        <div class="cp-post-meta">
+          <a href="/u/${encodeURIComponent(r.username)}" class="username-link cp-username">${esc(r.username)}</a>
+          ${r.replyToUsername ? `<span class="cp-reply-to">↳ @${esc(r.replyToUsername)}</span>` : ''}
+          <span class="cp-time">${relativeTime(r.createdAt)}</span>${editedMark(r.editedAt)}
         </div>
-        ${me ? `<button class="ap-mob-rec-btn" id="ap-mob-rec">Recommend</button>` : ''}
-      </div>
-      </div>
-
-      ${(totalPickCount || totalSaveCount || totalListenLaterCount) ? `
-      <div class="ap-community-section ap-stagger" style="animation-delay:200ms">
-        <h3 class="ap-section-title">Community</h3>
-        <div class="ap-community-stats">
-          ${totalPickCount  ? `<button class="ap-stat-pill ap-stat-pill--btn" id="ap-total-picks-btn"><span class="ap-stat-num">${totalPickCount}</span> <span class="ap-stat-label">${totalPickCount === 1 ? 'pick' : 'picks'}</span></button>` : ''}
-          ${totalSaveCount  ? `<span class="ap-stat-pill"><span class="ap-stat-num">${totalSaveCount}</span> <span class="ap-stat-label">saved</span></span>` : ''}
-          ${totalListenLaterCount ? `<span class="ap-stat-pill"><span class="ap-stat-num">${totalListenLaterCount}</span> <span class="ap-stat-label">listen later</span></span>` : ''}
-        </div>
-      </div>` : ''}
-
-      <div class="ap-main ap-stagger" style="animation-delay:240ms">
-        <div class="ap-section ap-pick-notes-section"${pickNotes && pickNotes.length ? '' : ' hidden'}>
-          <h3 class="ap-section-title">Why members picked this</h3>
-          ${(pickNotes || []).map(n => `
-            <div class="ap-pick-note" data-username="${esc(n.username)}">
-              <p class="ap-pick-note-text">"${esc(n.note)}"</p>
-              <div class="ap-pick-note-footer">
-                <p class="ap-pick-note-by">— <a href="/u/${esc(n.username)}" class="username-link">${esc(n.username)}${n.isSupporter ? '<span class="supporter-star" title="ARVL Supporter">★</span>' : ''}</a>${me?.username === n.username ? ' <button class="ap-edit-note-btn">Edit note</button>' : ''}</p>
-                ${me ? `<button class="btn-like${n.isLiked ? ' btn-like--active' : ''}" data-like-url="/likes/recommendations/${n.id}" data-like-count="${n.likeCount||0}" data-liked="${n.isLiked?'1':'0'}" aria-label="Like pick note">${thumbUpSvg}<span class="btn-like-count">${n.likeCount > 0 ? n.likeCount : ''}</span></button>` : (n.likeCount > 0 ? `<span class="cp-like-count-static">${n.likeCount}</span>` : '')}
-              </div>
-            </div>`).join('')}
-        </div>
-
-        <div class="ap-section" id="ap-comments-section">
-          <h3 class="ap-section-title">Comments</h3>
-          <div id="ap-comments-list">
-            ${(comments||[]).map(c => commentHtml(c, me)).join('')}
-          </div>
-          ${me
-            ? `<form class="ap-comment-form" id="ap-comment-form">
-                 <textarea class="ap-comment-input" id="ap-comment-input" placeholder="Add a comment…" maxlength="1000" rows="3"></textarea>
-                 <button type="submit" class="btn btn-solid ap-comment-submit">Post</button>
-                 <p class="form-status" id="ap-comment-status" aria-live="polite"></p>
-               </form>`
-            : `<div class="ap-comment-gate">
-                 <button class="btn btn-solid" onclick="window.dispatchEvent(new CustomEvent('hdr:login'))">Log in</button>
-                 <button class="btn btn-ghost" onclick="window.dispatchEvent(new CustomEvent('hdr:join'))">Join the club</button>
-               </div>`}
-        </div>
-      </div>
-
-      <div class="ap-aside ap-stagger" style="animation-delay:160ms">
-        <nav class="ap-tabs" id="ap-tabs">
-          <button class="ap-tab-btn ap-tab-btn--active" data-tab="tracks">Tracklist</button>
-          ${description ? `<button class="ap-tab-btn" data-tab="about">About</button>` : ''}
-          <button class="ap-tab-btn" data-tab="also-by">More by ${esc(album.artist.split(',')[0].trim())}</button>
-        </nav>
-
-        <div class="ap-tab-panel" id="ap-tab-tracks">
-          <div class="ap-track-list">${trackRows || '<p class="cp-empty">No tracks available.</p>'}</div>
-        </div>
-
-        ${description ? `
-        <div class="ap-tab-panel" id="ap-tab-about" hidden>
-          <div class="ap-section">
-            <h3 class="ap-section-title">${descriptionSource === 'album' ? 'About this album' : 'About the artist'}</h3>
-            <p class="ap-description">${esc(description)}</p>
-          </div>
-        </div>` : ''}
-
-        <div class="ap-tab-panel ap-also-by" id="ap-tab-also-by" hidden>
-          <div id="ap-also-by-list" class="ap-also-by-list">
-            <p class="cp-empty ap-also-by-loading">Loading…</p>
-          </div>
+        <p class="cp-reply-body" data-body>${esc(r.body)}</p>
+        <div class="cp-thread-actions">
+          ${me ? `<button class="cp-text-btn" data-act="reply">Reply</button>` : ''}
+          ${ownActions('reply', r)}
         </div>
       </div>`;
-    main.classList.add('page-loaded', 'page-container--album');
-
-    // Tab switching
-    let _alsoByLoaded = false;
-    document.querySelectorAll('.ap-tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.ap-tab-btn').forEach(b => b.classList.toggle('ap-tab-btn--active', b === btn));
-        document.querySelectorAll('.ap-tab-panel').forEach(p => { p.hidden = p.id !== `ap-tab-${btn.dataset.tab}`; });
-        if (btn.dataset.tab === 'also-by' && !_alsoByLoaded) {
-          _alsoByLoaded = true;
-          loadAlsoBy(album.artist, album.title);
-        }
-      });
-    });
-
-    // Also by Artist
-    const plusSvg  = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="4" x2="12" y2="20"/><line x1="4" y1="12" x2="20" y2="12"/></svg>`;
-    const clockSvg = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12,7 12,12 15,15"/></svg>`;
-    const checkSvg = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="4,13 9,18 20,7"/></svg>`;
-
-    async function loadAlsoBy(artist, currentTitle) {
-      const list = document.getElementById('ap-also-by-list');
-      try {
-        const r = await fetch(`/albums/also-by?artist=${encodeURIComponent(artist)}&exclude=${encodeURIComponent(currentTitle)}`);
-        const d = await r.json();
-        if (!d.albums || d.albums.length === 0) {
-          list.innerHTML = '<p class="cp-empty">No other albums found.</p>';
-          return;
-        }
-        list.innerHTML = d.albums.map(a => `
-          <div class="ap-also-by-row">
-            <a href="/album/${encodeURIComponent(a.spotifyId)}" class="ap-also-by-link">
-              ${a.coverUrl ? `<div class="ap-also-by-cover" style="background-image:url('${a.coverUrl}')"></div>` : '<div class="ap-also-by-cover ap-also-by-cover--empty"></div>'}
-              <div class="ap-also-by-info">
-                <span class="ap-also-by-title">${a.title}</span>
-                ${a.releaseYear ? `<span class="ap-also-by-year">${a.releaseYear}</span>` : ''}
-              </div>
-            </a>
-            ${me ? `<div class="ap-also-by-actions">
-              <button class="btn-add ap-also-by-btn" data-id="${a.spotifyId}" title="Add to collection">${plusSvg}</button>
-              <button class="btn-ll ap-also-by-btn" data-id="${a.spotifyId}" title="Listen later">${clockSvg}</button>
-            </div>` : ''}
-          </div>`).join('');
-
-        if (me) {
-          list.querySelectorAll('.btn-add[data-id]').forEach(btn => {
-            btn.addEventListener('click', async e => {
-              e.preventDefault();
-              const id = btn.dataset.id;
-              const res = await fetch(`/crate/${encodeURIComponent(id)}`, { method: 'POST' });
-              const data = await res.json();
-              btn.classList.toggle('btn-add--active', data.inCrate);
-              btn.innerHTML = data.inCrate ? checkSvg : plusSvg;
-            });
-          });
-          list.querySelectorAll('.btn-ll[data-id]').forEach(btn => {
-            btn.addEventListener('click', async e => {
-              e.preventDefault();
-              const id = btn.dataset.id;
-              const res = await fetch(`/listen-later/${encodeURIComponent(id)}`, { method: 'POST' });
-              const data = await res.json();
-              btn.classList.toggle('btn-ll--active', data.inListenLater);
-            });
-          });
-        }
-      } catch {
-        list.innerHTML = '<p class="cp-empty">Couldn\'t load albums.</p>';
-      }
+  }
+  function commentHtml(c) {
+    return `
+      <div class="al-comment" id="comment-${c.id}" data-comment-id="${c.id}" data-username="${esc(c.username)}">
+        <div class="cp-post-meta">
+          <a href="/u/${encodeURIComponent(c.username)}" class="username-link cp-username">${esc(c.username)}</a>${c.isSupporter ? '<span class="supporter-star" title="ARVL Supporter">★</span>' : ''}
+          <span class="cp-time">${relativeTime(c.createdAt)}</span>${editedMark(c.editedAt)}
+        </div>
+        <p class="cp-reply-body al-comment-body" data-body>${esc(c.body)}</p>
+        <div class="cp-thread-actions">
+          ${me ? `<button class="cp-text-btn" data-act="reply">Reply</button>` : ''}
+          ${likeBtn(`/likes/comments/${c.id}`, c.likeCount, c.isLiked)}
+          ${ownActions('comment', c)}
+        </div>
+        <div class="cp-thread-children">${(c.replies || []).map(replyHtml).join('')}</div>
+      </div>`;
+  }
+  function setCommentCount() {
+    const n = document.querySelectorAll('#al-comment-list .al-comment').length;
+    document.getElementById('al-comment-count').textContent = n ? n : '';
+    const list = document.getElementById('al-comment-list');
+    if (!n && !list.querySelector('.al-empty')) list.innerHTML = `<p class="al-empty">No comments yet.${me ? ' Be the first.' : ''}</p>`;
+  }
+  async function loadComments() {
+    const list = document.getElementById('al-comment-list');
+    try {
+      const r = await fetch(`${apiBase}/comments`);
+      const d = await r.json();
+      list.innerHTML = (d.comments || []).map(commentHtml).join('');
+    } catch {
+      list.innerHTML = '<p class="al-empty">Couldn’t load comments.</p>';
+      return;
     }
-
-    // Pickers popover
-    let _pickersPop = null;
-    const closePickersPop = () => { if (_pickersPop) { _pickersPop.remove(); _pickersPop = null; } };
-    const pickCountBtn = document.getElementById('ap-pick-count-btn');
-    if (pickCountBtn && weekPickers && weekPickers.length) {
-      pickCountBtn.addEventListener('click', e => {
-        e.stopPropagation();
-        document.removeEventListener('click', closePickersPop);
-        closePickersPop();
-        const rect = pickCountBtn.getBoundingClientRect();
-        _pickersPop = document.createElement('div');
-        _pickersPop.className = 'pickers-popover';
-        _pickersPop.innerHTML = `<div class="pickers-popover-label">This week</div>` + weekPickers.map(p => `
-          <div class="picker-row">
-            <a href="/u/${esc(p.username)}" class="picker-name">${esc(p.username)}</a>
-          </div>`).join('');
-        _pickersPop.style.top  = `${rect.bottom + 6}px`;
-        _pickersPop.style.left = `${rect.left}px`;
-        document.body.appendChild(_pickersPop);
-        setTimeout(() => document.addEventListener('click', closePickersPop, { once: true }), 0);
-      });
+    setCommentCount();
+    // Deep link from a notification: /album/:id#comment-12
+    const target = location.hash && document.getElementById(location.hash.slice(1));
+    if (target) {
+      target.scrollIntoView({ block: 'center' });
+      target.classList.add('cp-reply--new');
     }
+  }
 
-    // All-time picks popover
-    const totalPicksBtn = document.getElementById('ap-total-picks-btn');
-    if (totalPicksBtn) {
-      totalPicksBtn.addEventListener('click', async e => {
-        e.stopPropagation();
-        document.removeEventListener('click', closePickersPop);
-        closePickersPop();
-        const rect = totalPicksBtn.getBoundingClientRect();
-        _pickersPop = document.createElement('div');
-        _pickersPop.className = 'pickers-popover';
-        _pickersPop.innerHTML = '<div class="picker-row" style="color:var(--subtle);font-size:.75rem">Loading…</div>';
-        _pickersPop.style.top  = `${rect.bottom + 6}px`;
-        _pickersPop.style.left = `${rect.left}px`;
-        document.body.appendChild(_pickersPop);
-        setTimeout(() => document.addEventListener('click', closePickersPop, { once: true }), 0);
-        try {
-          const r = await fetch(`/albums/${encodeURIComponent(album.spotifyId)}/pickers`);
-          const d = await r.json();
-          _pickersPop.innerHTML = d.pickers.length
-            ? `<div class="pickers-popover-label">Picked by</div>` + d.pickers.map(p => `<div class="picker-row"><a href="/u/${esc(p.username)}" class="picker-name">${esc(p.username)}</a></div>`).join('')
-            : '<div class="picker-row" style="color:var(--subtle);font-size:.75rem">No picks yet.</div>';
-        } catch { _pickersPop.innerHTML = '<div class="picker-row" style="color:var(--subtle);font-size:.75rem">Could not load.</div>'; }
+  function replyFormHtml(placeholder) {
+    return `
+      <form class="cp-reply-form al-reply-form">
+        <textarea class="cp-reply-input" placeholder="${esc(placeholder)}" maxlength="1000" rows="2"></textarea>
+        <div class="cp-reply-form-footer">
+          <button type="submit" class="btn btn-solid cp-reply-submit">Reply</button>
+          <button type="button" class="cp-text-btn" data-act="cancel-form">Cancel</button>
+          <p class="form-status cp-reply-status" aria-live="polite"></p>
+        </div>
+      </form>`;
+  }
+  function openReplyForm(commentEl, replyEl) {
+    commentEl.querySelector(':scope > .al-reply-form')?.remove();
+    const to = (replyEl || commentEl).dataset.username;
+    commentEl.insertAdjacentHTML('beforeend', replyFormHtml(`Reply to ${to}`));
+    const form = commentEl.querySelector(':scope > .al-reply-form');
+    if (replyEl) form.dataset.inReplyTo = replyEl.dataset.replyId;
+    form.querySelector('textarea').focus();
+  }
+  async function submitReply(form) {
+    const commentEl = form.closest('.al-comment');
+    const ta  = form.querySelector('textarea');
+    const st  = form.querySelector('.cp-reply-status');
+    const btn = form.querySelector('[type=submit]');
+    const body = ta.value.trim();
+    if (!body) return;
+    btn.disabled = true;
+    try {
+      const r = await fetch(`${apiBase}/comments/${commentEl.dataset.commentId}/reply`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body, inReplyTo: form.dataset.inReplyTo || undefined }),
       });
+      const d = await r.json();
+      if (!r.ok) { st.textContent = d.error || 'Failed.'; st.className = 'form-status cp-reply-status err'; btn.disabled = false; return; }
+      const kids = commentEl.querySelector(':scope > .cp-thread-children');
+      kids.insertAdjacentHTML('beforeend', replyHtml(d.reply));
+      kids.lastElementChild.classList.add('cp-reply--new');
+      form.remove();
+    } catch {
+      st.textContent = 'Failed.'; st.className = 'form-status cp-reply-status err'; btn.disabled = false;
     }
-
-    // Crate button
-    document.getElementById('ap-add-btn')?.addEventListener('click', async () => {
-      const btn = document.getElementById('ap-add-btn');
-      const r = await fetch(`/crate/${encodeURIComponent(album.spotifyId)}`, { method: 'POST' });
-      if (!r.ok) return;
-      const { inCrate } = await r.json();
-      btn.classList.toggle('btn-add--active', inCrate);
-      showToast(inCrate ? 'Added to Collection' : 'Removed from Collection');
-    });
-
-    // Listen later button
-    document.getElementById('ap-ll-btn')?.addEventListener('click', async () => {
-      const btn = document.getElementById('ap-ll-btn');
-      const r = await fetch(`/listen-later/${encodeURIComponent(album.spotifyId)}`, { method: 'POST' });
-      if (!r.ok) return;
-      const { inListenLater } = await r.json();
-      btn.classList.toggle('btn-ll--active', inListenLater);
-      showToast(inListenLater ? 'Added to Listen Later' : 'Removed from Listen Later');
-    });
-
-    // Comment form
-    document.getElementById('ap-comment-form')?.addEventListener('submit', async e => {
+  }
+  function startEdit(el, url) {
+    const bodyEl = el.querySelector(':scope > [data-body]');
+    if (!bodyEl || el.querySelector(':scope > .cp-edit-form')) return;
+    const form = document.createElement('form');
+    form.className = 'cp-edit-form';
+    form.innerHTML = `
+      <textarea class="cp-reply-input" maxlength="1000" rows="3"></textarea>
+      <div class="cp-reply-form-footer">
+        <button type="submit" class="btn btn-solid cp-reply-submit">Save</button>
+        <button type="button" class="cp-text-btn" data-act="cancel-edit">Cancel</button>
+        <p class="form-status cp-reply-status" aria-live="polite"></p>
+      </div>`;
+    form.querySelector('textarea').value = bodyEl.textContent;
+    bodyEl.hidden = true;
+    bodyEl.after(form);
+    form.querySelector('textarea').focus();
+    form.addEventListener('submit', async e => {
       e.preventDefault();
-      const input  = document.getElementById('ap-comment-input');
-      const status = document.getElementById('ap-comment-status');
-      const submit = e.target.querySelector('[type=submit]');
-      const body   = input.value.trim();
+      const body = form.querySelector('textarea').value.trim();
+      const st   = form.querySelector('.cp-reply-status');
       if (!body) return;
-      submit.disabled = true; submit.textContent = 'Posting…';
       try {
-        const r = await fetch(`/albums/${encodeURIComponent(spotifyId)}/comments`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ body, title: album.title, artist: album.artist, coverUrl: album.coverUrl, releaseYear: album.releaseYear }),
-        });
+        const r = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
         const d = await r.json();
-        if (!r.ok) { status.textContent = d.error || 'Failed.'; status.className = 'form-status err'; return; }
-        d.comment.likeCount = 0; d.comment.isLiked = false;
-        const list = document.getElementById('ap-comments-list');
-        const empty = list.querySelector('.cp-empty');
-        if (empty) empty.remove();
-        list.insertAdjacentHTML('afterbegin', commentHtml(d.comment, me));
-        wireLikeBtns(list);
-        input.value = '';
-      } catch { status.textContent = 'Failed.'; status.className = 'form-status err'; }
-      finally { submit.disabled = false; submit.textContent = 'Post'; }
+        if (!r.ok) { st.textContent = d.error || 'Failed.'; st.className = 'form-status cp-reply-status err'; return; }
+        bodyEl.textContent = d.body;
+        const meta = el.querySelector(':scope > .cp-post-meta');
+        if (meta && !meta.querySelector('.cp-edited')) meta.querySelector('.cp-time').insertAdjacentHTML('afterend', editedMark(1));
+        form.remove(); bodyEl.hidden = false;
+      } catch { st.textContent = 'Failed.'; st.className = 'form-status cp-reply-status err'; }
     });
+  }
 
-    // Wire like buttons
-    wireLikeBtns(main);
+  // ── One click/submit handler for the whole page ─────────
+  function wireMain(main) {
+    main.addEventListener('click', async e => {
+      const like = e.target.closest('.btn-like');
+      if (like) { toggleLike(like); return; }
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const act       = btn.dataset.act;
+      const commentEl = btn.closest('.al-comment');
+      const replyEl   = btn.closest('.al-reply');
 
-    // ── Genre tagging ─────────────────────────────────────
-    if (!album.genre && me) {
-      const tagBtn    = document.getElementById('ap-tag-genre-btn');
-      const picker    = document.getElementById('ap-genre-picker');
-      const pillsEl   = document.getElementById('ap-gp-pills');
-      const subEl     = document.getElementById('ap-gp-subpills');
-      const valEl     = document.getElementById('ap-gp-value');
-      const saveBtn   = document.getElementById('ap-gp-save');
-      const cancelBtn = document.getElementById('ap-gp-cancel');
-      const statusEl  = document.getElementById('ap-gp-status');
-
-      tagBtn?.addEventListener('click', () => {
-        picker.hidden = false;
-        tagBtn.style.display = 'none';
-        picker.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      });
-
-      cancelBtn?.addEventListener('click', () => {
-        picker.hidden = true;
-        tagBtn.style.display = '';
-        pillsEl.querySelectorAll('.genre-pill--active').forEach(p => p.classList.remove('genre-pill--active'));
-        subEl.innerHTML = '';
-        subEl.style.display = 'none';
-        valEl.value = '';
-        saveBtn.disabled = true;
-        statusEl.textContent = '';
-      });
-
-      pillsEl?.addEventListener('click', e => {
-        const pill = e.target.closest('.genre-pill');
-        if (!pill) return;
-        pillsEl.querySelectorAll('.genre-pill').forEach(p => p.classList.remove('genre-pill--active'));
-        pill.classList.add('genre-pill--active');
-        const core = pill.dataset.genre;
-        valEl.value = core;
-        saveBtn.disabled = false;
-        statusEl.textContent = '';
-        const subs = SUBGENRES[core] || [];
-        if (subs.length) {
-          subEl.innerHTML = subs.map(s =>
-            `<button type="button" class="genre-pill genre-pill--sub" data-subgenre="${esc(s)}">${esc(s)}</button>`
-          ).join('');
-          subEl.style.display = 'flex';
-          subEl.style.animation = 'none';
-          subEl.offsetHeight;
-          subEl.style.animation = '';
-        } else {
-          subEl.innerHTML = '';
-          subEl.style.display = 'none';
-        }
-      });
-
-      subEl?.addEventListener('click', e => {
-        const pill = e.target.closest('.genre-pill--sub');
-        if (!pill) return;
-        const core = pillsEl.querySelector('.genre-pill--active')?.dataset.genre || '';
-        if (pill.classList.contains('genre-pill--active')) {
-          pill.classList.remove('genre-pill--active');
-          valEl.value = core;
-        } else {
-          subEl.querySelectorAll('.genre-pill--sub').forEach(p => p.classList.remove('genre-pill--active'));
-          pill.classList.add('genre-pill--active');
-          valEl.value = core ? `${core}, ${pill.dataset.subgenre}` : pill.dataset.subgenre;
-        }
-      });
-
-      saveBtn?.addEventListener('click', async () => {
-        const genre = valEl.value.trim();
-        if (!genre) return;
-        saveBtn.disabled = true;
-        saveBtn.textContent = 'Saving…';
-        try {
-          const r = await fetch(`/albums/${encodeURIComponent(spotifyId)}/genre`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ genre }),
-          });
-          const d = await r.json();
-          if (!r.ok) {
-            statusEl.textContent = d.error || 'Failed.';
-            statusEl.className = 'form-status err';
-            saveBtn.disabled = false;
-            saveBtn.textContent = 'Save genre';
-            return;
-          }
-          if (d.alreadySet) {
-            showToast('Someone just tagged this album — showing their tag.');
-          }
-          // Replace button + picker with genre tag in meta
-          tagBtn?.remove();
-          picker?.remove();
-          const displayGenre = d.genre.includes(', ') ? d.genre.split(', ')[1] : d.genre;
-          const metaEl = document.querySelector('.ap-meta');
-          if (metaEl) {
-            const tag = document.createElement('span');
-            tag.className = 'genre-tag';
-            tag.id = 'ap-genre-display';
-            tag.textContent = displayGenre.toUpperCase();
-            metaEl.appendChild(tag);
-          }
-        } catch {
-          statusEl.textContent = 'Something went wrong.';
-          statusEl.className = 'form-status err';
-          saveBtn.disabled = false;
-          saveBtn.textContent = 'Save genre';
-        }
-      });
-    }
-
-    // ── Deezer 30-second track previews ──────────────────────
-    let _previewAudio = null;
-    let _activePlayBtn = null;
-
-    function stopPreview() {
-      if (_previewAudio) { _previewAudio.pause(); _previewAudio = null; }
-      if (_activePlayBtn) {
-        _activePlayBtn.classList.remove('track-play-btn--playing');
-        _activePlayBtn.closest('.track-row')?.classList.remove('track-row--playing');
-        _activePlayBtn = null;
+      if (act === 'stream')     return openStreamPop(btn, e);
+      if (act === 'pickers')    return openPickersPop(btn, e);
+      if (act === 'pick')       return openPickNoteModal(null, false);
+      if (act === 'edit-note')  return openPickNoteModal(data.myPick?.note ?? '', true);
+      if (act === 'crate')      return toggleList(btn, `/crate/${encodeURIComponent(album.spotifyId)}`, 'inCrate', 'isInCrate', ICON.plus, 'Collection');
+      if (act === 'later')      return toggleList(btn, `/listen-later/${encodeURIComponent(album.spotifyId)}`, 'inListenLater', 'isInListenLater', ICON.clock, 'Listen Later');
+      if (act === 'listen')     return markListening(btn);
+      if (act === 'all-tracks') { btn.previousElementSibling.classList.remove('al-track-list--folded'); btn.remove(); return; }
+      if (act === 'about-more') { btn.previousElementSibling.classList.remove('al-about-text--clamped'); btn.remove(); return; }
+      if (act === 'reply' && commentEl) return openReplyForm(commentEl, replyEl);
+      if (act === 'cancel-form') return btn.closest('form').remove();
+      if (act === 'cancel-edit') {
+        const f = btn.closest('.cp-edit-form');
+        f.previousElementSibling.hidden = false; f.remove(); return;
       }
-    }
+      if (act === 'edit-comment') return startEdit(commentEl, `/albums/comments/${commentEl.dataset.commentId}`);
+      if (act === 'edit-reply')   return startEdit(replyEl, `/albums/replies/${replyEl.dataset.replyId}`);
+      if (act === 'delete-comment' || act === 'delete-reply') {
+        const isComment = act === 'delete-comment';
+        const el  = isComment ? commentEl : replyEl;
+        const hasReplies = isComment && el.querySelector('.al-reply');
+        if (!confirm(hasReplies ? 'Delete this comment and its replies?' : `Delete this ${isComment ? 'comment' : 'reply'}?`)) return;
+        const url = isComment ? `/albums/comments/${el.dataset.commentId}` : `/albums/replies/${el.dataset.replyId}`;
+        try {
+          const r = await fetch(url, { method: 'DELETE' });
+          if (!r.ok) throw new Error();
+          el.remove();
+          setCommentCount();
+        } catch { showToast('Couldn’t delete. Try again.'); }
+      }
+    });
+    main.addEventListener('submit', e => {
+      const form = e.target;
+      if (form.classList.contains('al-reply-form')) { e.preventDefault(); submitReply(form); }
+      if (form.id === 'al-comment-form')          { e.preventDefault(); submitComment(form); }
+    });
+  }
 
-    function wireTrackPreviews() {
-      main.querySelectorAll('.track-play-btn').forEach(btn => {
-        if (btn._previewWired) return;
-        btn._previewWired = true;
+  async function submitComment(form) {
+    const input  = document.getElementById('al-comment-input');
+    const status = document.getElementById('al-comment-status');
+    const submit = form.querySelector('[type=submit]');
+    const body   = input.value.trim();
+    if (!body) return;
+    submit.disabled = true; submit.textContent = 'Posting…';
+    try {
+      const r = await fetch(`${apiBase}/comments`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body, title: album.title, artist: album.artist, coverUrl: album.coverUrl, releaseYear: album.releaseYear }),
+      });
+      const d = await r.json();
+      if (!r.ok) { status.textContent = d.error || 'Failed.'; status.className = 'form-status cp-reply-status err'; return; }
+      const list = document.getElementById('al-comment-list');
+      list.querySelector('.al-empty')?.remove();
+      list.insertAdjacentHTML('afterbegin', commentHtml(d.comment));
+      list.firstElementChild.classList.add('cp-reply--new');
+      input.value = ''; status.textContent = '';
+      setCommentCount();
+    } catch { status.textContent = 'Failed.'; status.className = 'form-status cp-reply-status err'; }
+    finally { submit.disabled = false; submit.textContent = 'Post'; }
+  }
+
+  async function toggleLike(btn) {
+    const liked = btn.dataset.liked === '1';
+    const count = parseInt(btn.dataset.likeCount, 10) || 0;
+    const set = (l, c) => {
+      btn.dataset.liked = l ? '1' : '0'; btn.dataset.likeCount = c;
+      btn.classList.toggle('btn-like--active', l);
+      btn.querySelector('.btn-like-count').textContent = c > 0 ? c : '';
+    };
+    set(!liked, liked ? Math.max(0, count - 1) : count + 1);
+    try {
+      const r = await fetch(btn.dataset.likeUrl, { method: 'POST' });
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      set(d.liked, d.count);
+    } catch { set(liked, count); }
+  }
+
+  async function toggleList(btn, url, respKey, dataKey, offIcon, label) {
+    btn.disabled = true;
+    try {
+      const r = await fetch(url, { method: 'POST' });
+      if (!r.ok) throw new Error();
+      const on = !!(await r.json())[respKey];
+      data[dataKey] = on;
+      btn.classList.toggle('al-act--on', on);
+      btn.setAttribute('aria-pressed', on);
+      btn.querySelector('svg').outerHTML = on ? ICON.check : offIcon;
+      showToast(on ? `Added to ${label}` : `Removed from ${label}`);
+    } catch { showToast('Something went wrong.'); }
+    btn.disabled = false;
+  }
+
+  async function markListening(btn) {
+    btn.disabled = true;
+    try {
+      const r = await fetch('/listens/' + encodeURIComponent(album.spotifyId), { method: 'POST' });
+      if (!r.ok) throw new Error();
+      if (!data.iListened) { data.iListened = true; data.listenerCount += 1; }
+      btn.classList.add('wk-btn--on');
+      btn.textContent = '✓ Listening';
+      document.getElementById('al-week-listeners').innerHTML = listenersLine();
+    } catch {
+      btn.disabled = false;
+      showToast('Something went wrong.');
+    }
+  }
+
+  // ── Popovers: streaming services, all-time pickers ──────
+  let _pop = null;
+  function closePop() { if (_pop) { _pop.remove(); _pop = null; } }
+  function placePop(pop, anchor, width) {
+    const rect = anchor.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
+    pop.style.top  = `${rect.bottom + window.scrollY + 6}px`;
+    pop.style.left = `${left}px`;
+    pop.style.position = 'absolute';
+    document.body.appendChild(pop);
+    setTimeout(() => document.addEventListener('click', closePop, { once: true }), 0);
+  }
+  function openStreamPop(anchor, e) {
+    e?.stopPropagation();
+    if (_pop) { closePop(); return; }
+    const q = encodeURIComponent(album.title + ' ' + album.artist);
+    const spotifyHref = album._deezer || data._deezer
+      ? `https://open.spotify.com/search/${q}`
+      : `https://open.spotify.com/album/${encodeURIComponent(album.spotifyId)}`;
+    const links = [
+      ['Spotify',       spotifyHref],
+      ['Apple Music',   data.appleMusicUrl || `https://music.apple.com/us/search?term=${q}`],
+      ['YouTube Music', `https://music.youtube.com/search?q=${q}`],
+      ['Tidal',         `https://tidal.com/search/albums?q=${q}`],
+      ['Deezer',        `https://www.deezer.com/search/${encodeURIComponent((album.title + ' ' + album.artist).toLowerCase())}/album`],
+      ['Qobuz',         'https://play.qobuz.com/search'],
+    ];
+    _pop = document.createElement('div');
+    _pop.className = 'stream-popover';
+    _pop.innerHTML = links.map(([n, h]) => `<a class="stream-option" href="${esc(h)}" target="_blank" rel="noopener">${n}</a>`).join('');
+    placePop(_pop, anchor, 165);
+  }
+  async function openPickersPop(anchor, e) {
+    e.stopPropagation();
+    if (_pop) { closePop(); return; }
+    _pop = document.createElement('div');
+    _pop.className = 'pickers-popover';
+    _pop.innerHTML = '<div class="picker-row al-pop-muted">Loading…</div>';
+    const pop = _pop;
+    placePop(pop, anchor, 180);
+    try {
+      const r = await fetch(`/albums/${encodeURIComponent(album.spotifyId)}/pickers`);
+      const d = await r.json();
+      pop.innerHTML = d.pickers?.length
+        ? `<div class="pickers-popover-label">Picked by</div>` + d.pickers.map(p => `<div class="picker-row"><a href="/u/${encodeURIComponent(p.username)}" class="picker-name">${esc(p.username)}</a></div>`).join('')
+        : '<div class="picker-row al-pop-muted">No picks yet.</div>';
+    } catch { pop.innerHTML = '<div class="picker-row al-pop-muted">Couldn’t load.</div>'; }
+  }
+
+  // ── 30-second previews (Deezer) ─────────────────────────
+  let _audio = null, _activeBtn = null;
+  function stopPreview() {
+    if (_audio) { _audio.pause(); _audio = null; }
+    if (_activeBtn) {
+      _activeBtn.classList.remove('track-play-btn--playing');
+      _activeBtn.closest('.track-row')?.classList.remove('track-row--playing');
+      _activeBtn = null;
+    }
+  }
+  function loadPreviews() {
+    fetch(`${apiBase}/previews`).then(r => r.json()).then(({ previews }) => {
+      if (!previews || !Object.keys(previews).length) return;
+      document.querySelectorAll('.al-track').forEach(row => {
+        const url = previews[row.dataset.trackName];
+        const btn = row.querySelector('.track-play-btn--placeholder');
+        if (!url || !btn) return;
+        row.dataset.preview = url;
+        btn.classList.remove('track-play-btn--placeholder');
+        btn.removeAttribute('aria-hidden');
+        btn.removeAttribute('tabindex');
+        btn.setAttribute('aria-label', `Preview ${row.querySelector('.track-name')?.textContent || ''}`);
         btn.addEventListener('click', () => {
-          const url = btn.closest('.track-row').dataset.preview;
-          if (!url) return;
-          if (_activePlayBtn === btn) {
-            if (_previewAudio.paused) {
-              _previewAudio.play();
-              btn.classList.add('track-play-btn--playing');
-              btn.closest('.track-row').classList.add('track-row--playing');
-            } else {
-              _previewAudio.pause();
-              btn.classList.remove('track-play-btn--playing');
-              btn.closest('.track-row').classList.remove('track-row--playing');
-            }
+          const rowEl = btn.closest('.track-row');
+          if (_activeBtn === btn) {
+            const playing = !_audio.paused;
+            playing ? _audio.pause() : _audio.play();
+            btn.classList.toggle('track-play-btn--playing', !playing);
+            rowEl.classList.toggle('track-row--playing', !playing);
             return;
           }
           stopPreview();
-          _previewAudio = new Audio(url);
-          _activePlayBtn = btn;
+          _audio = new Audio(rowEl.dataset.preview);
+          _activeBtn = btn;
           btn.classList.add('track-play-btn--playing');
-          btn.closest('.track-row').classList.add('track-row--playing');
-          _previewAudio.play().catch(() => {});
-          _previewAudio.addEventListener('ended', stopPreview, { once: true });
+          rowEl.classList.add('track-row--playing');
+          _audio.play().catch(() => {});
+          _audio.addEventListener('ended', stopPreview, { once: true });
         });
       });
-    }
+    }).catch(() => {});
+  }
+  window.addEventListener('pagehide', stopPreview, { once: true });
 
-    // Fetch Deezer preview URLs and reveal placeholder play buttons
-    fetch(`/albums/${encodeURIComponent(album.spotifyId)}/previews`)
-      .then(r => r.json())
-      .then(({ previews }) => {
-        if (!previews || !Object.keys(previews).length) return;
-        main.querySelectorAll('.track-row').forEach(row => {
-          const url = previews[row.dataset.trackName];
-          const btn = row.querySelector('.track-play-btn--placeholder');
-          if (!btn) return;
-          if (!url) return;
-          row.dataset.preview = url;
-          btn.classList.remove('track-play-btn--placeholder');
-          btn.removeAttribute('aria-hidden');
-          btn.removeAttribute('tabindex');
-          btn.setAttribute('aria-label', `Preview ${row.querySelector('.track-name')?.textContent || ''}`);
-        });
-        wireTrackPreviews();
-      })
-      .catch(() => {});
-
-    // Stop audio if user navigates away
-    window.addEventListener('pagehide', stopPreview, { once: true });
-
-    // Play / Stream popover
-    {
-      let _streamPop = null;
-      const closeStreamPop = () => { if (_streamPop) { _streamPop.remove(); _streamPop = null; } };
-      const openStreamPop = (anchorEl, e) => {
-        if (e) e.stopPropagation();
-        if (_streamPop) { closeStreamPop(); return; }
-        const spotifyHref    = album._deezer
-          ? `https://open.spotify.com/search/${encodeURIComponent(album.title + ' ' + album.artist)}`
-          : `https://open.spotify.com/album/${album.spotifyId}`;
-        const appleMusicHref = appleMusicUrl || `https://music.apple.com/us/search?term=${encodeURIComponent(album.title + ' ' + album.artist)}`;
-        const tidalHref      = `https://tidal.com/search/albums?q=${encodeURIComponent(album.title + ' ' + album.artist)}`;
-        const deezerHref     = `https://www.deezer.com/search/${encodeURIComponent((album.title + ' ' + album.artist).toLowerCase())}/album`;
-        const ytMusicHref    = `https://music.youtube.com/search?q=${encodeURIComponent(album.title + ' ' + album.artist)}`;
-        const rect = anchorEl.getBoundingClientRect();
-        _streamPop = document.createElement('div');
-        _streamPop.className = 'stream-popover';
-        _streamPop.innerHTML = `
-          <a class="stream-option" href="${spotifyHref}"    target="_blank" rel="noopener">Spotify</a>
-          <a class="stream-option" href="${appleMusicHref}" target="_blank" rel="noopener">Apple Music</a>
-          <a class="stream-option" href="${ytMusicHref}"    target="_blank" rel="noopener">YouTube Music</a>
-          <a class="stream-option" href="${tidalHref}"      target="_blank" rel="noopener">Tidal</a>
-          <a class="stream-option" href="${deezerHref}"     target="_blank" rel="noopener">Deezer</a>
-          <a class="stream-option" href="https://play.qobuz.com/search" target="_blank" rel="noopener">Qobuz</a>
-        `;
-        const popW = 165;
-        const centered = rect.left + rect.width / 2 - popW / 2;
-        const clamped  = Math.max(8, Math.min(centered, window.innerWidth - popW - 8));
-        _streamPop.style.top  = `${rect.bottom + 6}px`;
-        _streamPop.style.left = `${clamped}px`;
-        document.body.appendChild(_streamPop);
-        setTimeout(() => document.addEventListener('click', closeStreamPop, { once: true }), 0);
-      };
-      const playBtn = document.getElementById('ap-play-btn');
-      if (playBtn) playBtn.addEventListener('click', e => openStreamPop(playBtn, e));
-      // Mobile stream button — use its own rect for correct positioning
-      const mobStream = document.getElementById('ap-mob-stream');
-      if (mobStream) mobStream.addEventListener('click', e => { e.stopPropagation(); openStreamPop(mobStream, null); });
-    }
+  // ── Genre tagging (albums with no genre yet) ────────────
+  function wireGenreTagging() {
+    if (album.genre || !me) return;
+    const tagBtn  = document.getElementById('al-tag-genre');
+    const picker  = document.getElementById('al-genre-picker');
+    const pillsEl = document.getElementById('al-gp-pills');
+    const subEl   = document.getElementById('al-gp-subpills');
+    const saveBtn = document.getElementById('al-gp-save');
+    const status  = document.getElementById('al-gp-status');
+    let value = '';
+    const reset = () => {
+      picker.hidden = true; tagBtn.hidden = false; value = ''; saveBtn.disabled = true; status.textContent = '';
+      pillsEl.querySelectorAll('.genre-pill--active').forEach(p => p.classList.remove('genre-pill--active'));
+      subEl.innerHTML = ''; subEl.style.display = 'none';
+    };
+    tagBtn.addEventListener('click', () => { picker.hidden = false; tagBtn.hidden = true; picker.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
+    document.getElementById('al-gp-cancel').addEventListener('click', reset);
+    pillsEl.addEventListener('click', e => {
+      const pill = e.target.closest('.genre-pill'); if (!pill) return;
+      pillsEl.querySelectorAll('.genre-pill').forEach(p => p.classList.toggle('genre-pill--active', p === pill));
+      value = pill.dataset.genre; saveBtn.disabled = false; status.textContent = '';
+      const subs = SUBGENRES[value] || [];
+      subEl.innerHTML = subs.map(s => `<button type="button" class="genre-pill genre-pill--sub" data-subgenre="${esc(s)}">${esc(s)}</button>`).join('');
+      subEl.style.display = subs.length ? 'flex' : 'none';
+    });
+    subEl.addEventListener('click', e => {
+      const pill = e.target.closest('.genre-pill--sub'); if (!pill) return;
+      const core = pillsEl.querySelector('.genre-pill--active')?.dataset.genre || '';
+      const on = !pill.classList.contains('genre-pill--active');
+      subEl.querySelectorAll('.genre-pill--sub').forEach(p => p.classList.remove('genre-pill--active'));
+      pill.classList.toggle('genre-pill--active', on);
+      value = on ? `${core}, ${pill.dataset.subgenre}` : core;
+    });
+    saveBtn.addEventListener('click', async () => {
+      if (!value) return;
+      saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
+      try {
+        const r = await fetch(`${apiBase}/genre`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ genre: value }) });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error);
+        if (d.alreadySet) showToast('Someone just tagged this album — showing their tag.');
+        album.genre = d.genre;
+        const shown = d.genre.includes(', ') ? d.genre.split(', ')[1] : d.genre;
+        tagBtn.outerHTML = `<span class="genre-tag" id="al-genre">${esc(shown)}</span>`;
+        picker.remove();
+      } catch (err) {
+        status.textContent = err.message || 'Something went wrong.'; status.className = 'form-status err';
+        saveBtn.disabled = false; saveBtn.textContent = 'Save genre';
+      }
+    });
   }
 
-  // ── Modal helpers ──────────────────────────────────────
+  // ── Pick modal ──────────────────────────────────────────
+  let _pickEditMode = false;
   function openPickModal() {
     const el = document.getElementById('modal-pick-note');
-    if (window.innerWidth <= 767) {
-      el.hidden = false;
-      requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('pn-open')));
-    } else {
-      el.hidden = false;
-    }
+    el.hidden = false;
+    if (window.innerWidth <= 767) requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('pn-open')));
+    setTimeout(() => document.getElementById('pick-note-input').focus(), 50);
   }
   function closePickModal() {
     const el = document.getElementById('modal-pick-note');
-    if (window.innerWidth <= 767) {
+    if (window.innerWidth <= 767 && el.classList.contains('pn-open')) {
       el.classList.remove('pn-open');
-      el.querySelector('.modal').addEventListener('transitionend', () => {
-        el.hidden = true;
-      }, { once: true });
+      el.querySelector('.modal').addEventListener('transitionend', () => { el.hidden = true; }, { once: true });
     } else {
       el.hidden = true;
     }
   }
-
   document.getElementById('pick-note-close').addEventListener('click', closePickModal);
   document.getElementById('pick-note-cancel').addEventListener('click', closePickModal);
-  document.getElementById('modal-pick-note').addEventListener('click', e => {
-    if (e.target === e.currentTarget) closePickModal();
-  });
+  document.getElementById('modal-pick-note').addEventListener('click', e => { if (e.target === e.currentTarget) closePickModal(); });
   document.getElementById('pick-note-input').addEventListener('input', e => {
     document.getElementById('pick-note-chars').textContent = e.target.value.length;
   });
-
-  // Genre pill wiring for pick modal
   document.getElementById('pick-genre-pills').addEventListener('click', e => {
-    const pill = e.target.closest('.genre-pill');
-    if (!pill) return;
-    document.querySelectorAll('#pick-genre-pills .genre-pill').forEach(p => p.classList.remove('genre-pill--active'));
-    pill.classList.add('genre-pill--active');
+    const pill = e.target.closest('.genre-pill'); if (!pill) return;
+    document.querySelectorAll('#pick-genre-pills .genre-pill').forEach(p => p.classList.toggle('genre-pill--active', p === pill));
     const core = pill.dataset.genre;
     document.getElementById('pick-genre-select').value = core;
     const subs = SUBGENRES[core] || [];
-    const subEl = document.getElementById('pick-subgenre-pills');
-    const card  = document.getElementById('pick-subgenre-card');
-    if (subs.length) {
-      subEl.innerHTML = subs.map(s => `<button type="button" class="genre-pill genre-pill--sub" data-subgenre="${esc(s)}">${esc(s)}</button>`).join('');
-      card.style.display = '';
-    } else {
-      subEl.innerHTML = '';
-      card.style.display = 'none';
-    }
+    document.getElementById('pick-subgenre-pills').innerHTML = subs.map(s => `<button type="button" class="genre-pill genre-pill--sub" data-subgenre="${esc(s)}">${esc(s)}</button>`).join('');
+    document.getElementById('pick-subgenre-card').style.display = subs.length ? '' : 'none';
   });
   document.getElementById('pick-subgenre-pills').addEventListener('click', e => {
-    const pill = e.target.closest('.genre-pill--sub');
-    if (!pill) return;
+    const pill = e.target.closest('.genre-pill--sub'); if (!pill) return;
     const core = document.querySelector('#pick-genre-pills .genre-pill--active')?.dataset.genre || '';
-    if (pill.classList.contains('genre-pill--active')) {
-      pill.classList.remove('genre-pill--active');
-      document.getElementById('pick-genre-select').value = core;
-    } else {
-      document.querySelectorAll('#pick-subgenre-pills .genre-pill--sub').forEach(p => p.classList.remove('genre-pill--active'));
-      pill.classList.add('genre-pill--active');
-      document.getElementById('pick-genre-select').value = core ? `${core}, ${pill.dataset.subgenre}` : pill.dataset.subgenre;
-    }
+    const on = !pill.classList.contains('genre-pill--active');
+    document.querySelectorAll('#pick-subgenre-pills .genre-pill--sub').forEach(p => p.classList.remove('genre-pill--active'));
+    pill.classList.toggle('genre-pill--active', on);
+    document.getElementById('pick-genre-select').value = on ? `${core}, ${pill.dataset.subgenre}` : core;
   });
 
-  let _albumForPick = null;
-  let _pickEditMode = false;
-
-  function openPickNoteModal(album, existingNote = null, forceEdit = false) {
-    _albumForPick = album;
-    _pickEditMode = forceEdit || existingNote !== null;
-    const bg = album.coverUrl ? `style="background-image:url('${esc(album.coverUrl)}')"` : '';
+  function openPickNoteModal(existingNote, editMode) {
+    _pickEditMode = editMode;
     document.getElementById('pick-note-preview').innerHTML = `
-      <div class="pick-note-cover" ${bg}></div>
+      <div class="pick-note-cover" ${bg(album.coverUrl)}></div>
       <div class="pick-note-meta">
         <p class="pick-note-title">${esc(album.title)}</p>
         <p class="pick-note-artist">${esc(album.artist)}</p>
@@ -792,14 +829,10 @@
     input.value = existingNote ?? '';
     document.getElementById('pick-note-chars').textContent = input.value.length;
     document.getElementById('pick-note-status').textContent = '';
-    const hasExisting = existingNote !== null && existingNote !== '';
-    document.getElementById('pick-note-title').textContent =
-      _pickEditMode ? (hasExisting ? 'Edit your note' : 'Add your note') : 'Submit your pick';
-    document.getElementById('pick-note-submit').textContent = _pickEditMode ? 'Save note' : 'Submit pick';
-    // Show genre picker only when submitting a new pick for an untagged album
-    const needsGenre = !_pickEditMode && !album.genre;
-    const genreWrap = document.getElementById('pick-genre-wrap');
-    genreWrap.style.display = needsGenre ? 'flex' : 'none';
+    document.getElementById('pick-note-title').textContent = editMode ? (existingNote ? 'Edit your note' : 'Add a note') : 'Pick this album';
+    document.getElementById('pick-note-submit').textContent = editMode ? 'Save note' : 'Submit pick';
+    const needsGenre = !editMode && !album.genre;
+    document.getElementById('pick-genre-wrap').style.display = needsGenre ? 'flex' : 'none';
     if (needsGenre) {
       document.getElementById('pick-genre-select').value = '';
       document.querySelectorAll('#pick-genre-pills .genre-pill').forEach(p => p.classList.remove('genre-pill--active'));
@@ -813,236 +846,56 @@
     const note   = document.getElementById('pick-note-input').value.trim() || null;
     const btn    = document.getElementById('pick-note-submit');
     const status = document.getElementById('pick-note-status');
+    const fail = msg => { status.textContent = msg; status.className = 'form-status err'; btn.disabled = false; };
     btn.disabled = true;
-
-    if (_pickEditMode) {
-      try {
-        const r = await fetch('/recommendations/note', {
-          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ note }),
-        });
-        const d = await r.json();
-        if (!r.ok) { status.textContent = d.error || 'Error saving note.'; status.className = 'form-status err'; btn.disabled = false; return; }
-        closePickModal();
-        // Update pick notes section in the DOM
-        const section   = document.querySelector('.ap-pick-notes-section');
-        const uname     = _albumForPick._meUsername;
-        const existing  = section?.querySelector(`.ap-pick-note[data-username="${uname}"]`);
-        if (note) {
-          if (existing) {
-            existing.querySelector('.ap-pick-note-text').textContent = `"${note}"`;
-          } else if (section) {
-            // Inject a new note card (no like button — user can't like their own)
-            const div = document.createElement('div');
-            div.className = 'ap-pick-note';
-            div.dataset.username = uname;
-            div.innerHTML = `<p class="ap-pick-note-text">"${esc(note)}"</p>
-              <div class="ap-pick-note-footer">
-                <p class="ap-pick-note-by">— <a href="/u/${esc(uname)}" class="username-link">${esc(uname)}</a> <button class="ap-edit-note-btn">Edit note</button></p>
-              </div>`;
-            div.querySelector('.ap-edit-note-btn').addEventListener('click', () => openPickNoteModal(_albumForPick, note, true));
-            section.appendChild(div);
-            section.hidden = false;
-          }
-        } else if (existing) {
-          existing.remove();
-          if (section && !section.querySelector('.ap-pick-note')) section.hidden = true;
-        }
-      } catch { status.textContent = 'Something went wrong.'; status.className = 'form-status err'; }
-      btn.disabled = false;
-    } else {
-      const genre = document.getElementById('pick-genre-select')?.value || null;
-      if (!_albumForPick.genre && !genre) {
-        status.textContent = 'Please select a genre.';
-        status.className = 'form-status err';
-        btn.disabled = false;
-        return;
-      }
-      try {
-        const r = await fetch('/recommendations', {
+    try {
+      let r;
+      if (_pickEditMode) {
+        r = await fetch('/recommendations/note', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note }) });
+      } else {
+        const genre = document.getElementById('pick-genre-select').value || null;
+        if (!album.genre && !genre) return fail('Pick a genre first.');
+        r = await fetch('/recommendations', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ..._albumForPick, note, genre: genre || _albumForPick.genre }),
+          body: JSON.stringify({ spotifyId: album.spotifyId, title: album.title, artist: album.artist,
+                                 coverUrl: album.coverUrl, releaseYear: album.releaseYear, note, genre: genre || album.genre }),
         });
-        const d = await r.json();
-        if (!r.ok) { status.textContent = d.error || 'Error saving pick.'; status.className = 'form-status err'; btn.disabled = false; return; }
-        // Mark button as picked
-        const recBtn = document.getElementById('ap-rec-btn');
-        if (recBtn) { recBtn.textContent = 'Your pick ✓'; recBtn.classList.add('btn-pick--active'); recBtn.disabled = true; }
-        closePickModal();
-        showToast(`Picked!<span class="toast-sub">Resets in ${timeUntilReset()}</span>`, 3200);
-      } catch { status.textContent = 'Something went wrong.'; status.className = 'form-status err'; }
-      btn.disabled = false;
-    }
+      }
+      const d = await r.json();
+      if (!r.ok) return fail(d.error || 'Something went wrong.');
+      closePickModal();
+      if (!_pickEditMode) showToast(`Picked!<span class="toast-sub">Resets in ${timeUntilReset()}</span>`, 3200);
+      else showToast('Note saved');
+      await refresh();
+    } catch { fail('Something went wrong.'); }
+    btn.disabled = false;
   });
 
-  // ── Init ───────────────────────────────────────────────
-  (async () => {
-    const me = await initHeader({ active: null });
+  // Re-fetch after a pick or note change and redraw the parts that depend on it
+  async function refresh() {
     try {
-      const r = await fetch(`/albums/${encodeURIComponent(spotifyId)}`);
-      if (!r.ok) { document.getElementById('page-main').innerHTML = '<p class="cp-empty">Album not found.</p>'; return; }
-      const data = await r.json();
-      renderPage(data, me);
+      const r = await fetch(apiBase);
+      if (!r.ok) return;
+      data = await r.json();
+      album = { ...data.album, ...album, genre: data.album.genre || album.genre };
+      renderStats(); renderActions(); renderWeek(); renderNotes();
+    } catch {}
+  }
 
-      // Load comments separately (not included in the main album response)
-      fetch(`/albums/${encodeURIComponent(spotifyId)}/comments`)
-        .then(r => r.json())
-        .then(d => {
-          const list = document.getElementById('ap-comments-list');
-          if (list && d.comments?.length) {
-            list.innerHTML = d.comments.map(c => commentHtml(c, me)).join('');
-            wireLikeBtns(list);
-          }
-        })
-        .catch(() => {});
-
-      // Load user's current pick to set recommend button state
-      if (me) {
-        fetch('/recommendations/me')
-          .then(r => r.json())
-          .then(d => {
-            const recBtn = document.getElementById('ap-rec-btn');
-            if (!recBtn) return;
-            const myPick = d.recommendation;
-            if (myPick?.spotifyId === spotifyId) {
-              // Already picked this album — show edit/add note option
-              recBtn.textContent = 'Your pick ✓';
-              recBtn.classList.add('btn-pick--active');
-              recBtn.disabled = false;
-              // Store username on album object so the save handler can update the DOM
-              data.album._meUsername = me.username;
-              recBtn.addEventListener('click', () => openPickNoteModal(data.album, myPick.note ?? null, true));
-              // Wire any existing edit buttons in the pick notes section
-              document.querySelectorAll('.ap-edit-note-btn').forEach(b => {
-                b.addEventListener('click', () => openPickNoteModal(data.album, myPick.note ?? null, true));
-              });
-            } else if (myPick) {
-              // Picked a different album this week — disable
-              recBtn.textContent = 'Recommend';
-              recBtn.disabled = true;
-              recBtn.title = 'You already picked this week';
-            } else {
-              // No pick yet
-              recBtn.addEventListener('click', () => openPickNoteModal(data.album));
-            }
-          })
-          .catch(() => {});
-      }
+  // ── Init ────────────────────────────────────────────────
+  (async () => {
+    me = await initHeader({ active: null });
+    try {
+      const r = await fetch(apiBase);
+      if (!r.ok) { document.getElementById('page-main').innerHTML = '<p class="al-empty al-missing">Album not found.</p>'; return; }
+      data  = await r.json();
+      album = data.album;
+      renderPage();
+      loadComments();
     } catch {
-      document.getElementById('page-main').innerHTML = '<p class="cp-empty">Failed to load album.</p>';
+      document.getElementById('page-main').innerHTML = '<p class="al-empty al-missing">Couldn’t load this album. Try again in a moment.</p>';
     }
   })();
-  </script>
-
-  <!-- Mobile album action sheet -->
-  <div class="sr-sheet-overlay" id="ap-sheet-overlay" hidden></div>
-  <div class="sr-sheet" id="ap-sheet" hidden>
-    <div class="sr-sheet-drag"></div>
-    <div class="sr-sheet-album" id="ap-sheet-album"></div>
-    <div class="sr-sheet-actions">
-      <button class="sr-sheet-btn" id="ap-sheet-recommend">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-        Recommend
-      </button>
-      <button class="sr-sheet-btn" id="ap-sheet-crate">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/></svg>
-        Add to Collection
-      </button>
-      <button class="sr-sheet-btn" id="ap-sheet-ll">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12,7 12,12 15,15"/></svg>
-        Add to Listen Later
-      </button>
-    </div>
-    <button class="sr-sheet-cancel-btn" id="ap-sheet-cancel">Cancel</button>
-  </div>
-  <script>
-    (function() {
-      const overlay = document.getElementById('ap-sheet-overlay');
-      const sheet   = document.getElementById('ap-sheet');
-      function openSheet() {
-        // Populate album header from rendered DOM
-        const cover  = document.querySelector('.ap-cover');
-        const title  = document.querySelector('.ap-title')?.textContent || '';
-        const artist = document.querySelector('.ap-artist')?.textContent || '';
-        const bg     = cover ? cover.style.backgroundImage : '';
-        const albumEl = document.getElementById('ap-sheet-album');
-        albumEl.innerHTML = `
-          <div class="sr-sheet-art" id="ap-sheet-art"></div>
-          <div class="sr-sheet-meta">
-            <p class="sr-sheet-title">${title}</p>
-            <p class="sr-sheet-artist">${artist}</p>
-          </div>`;
-        if (bg) albumEl.querySelector('#ap-sheet-art').style.backgroundImage = bg;
-        overlay.hidden = false; sheet.hidden = false;
-        requestAnimationFrame(() => requestAnimationFrame(() => sheet.classList.add('sr-sheet--open')));
-      }
-      function closeSheet() {
-        sheet.classList.remove('sr-sheet--open');
-        sheet.addEventListener('transitionend', () => { sheet.hidden = true; overlay.hidden = true; }, { once: true });
-      }
-      // Use delegation — ap-mobile-plus is rendered async by renderPage()
-      document.body.addEventListener('click', e => {
-        if (e.target.closest('#ap-mobile-plus')) openSheet();
-      });
-      overlay.addEventListener('click', closeSheet);
-      document.getElementById('ap-sheet-cancel').addEventListener('click', closeSheet);
-      document.getElementById('ap-sheet-recommend').addEventListener('click', () => {
-        closeSheet();
-        document.getElementById('ap-rec-btn')?.click();
-      });
-      document.getElementById('ap-sheet-crate').addEventListener('click', () => {
-        closeSheet();
-        document.getElementById('ap-add-btn')?.click();
-      });
-      document.getElementById('ap-sheet-ll').addEventListener('click', () => {
-        closeSheet();
-        document.getElementById('ap-ll-btn')?.click();
-      });
-
-      // Mobile action bar wiring (rendered async by renderPage)
-      document.body.addEventListener('click', e => {
-        if (e.target.closest('#ap-mob-crate'))  document.getElementById('ap-add-btn')?.click();
-        if (e.target.closest('#ap-mob-ll'))     document.getElementById('ap-ll-btn')?.click();
-        if (e.target.closest('#ap-mob-rec'))    document.getElementById('ap-rec-btn')?.click();
-      });
-      // Sync active states from desktop buttons → mobile buttons
-      function syncMobileState(desktopId, mobileId, desktopClass, mobileClass) {
-        const d = document.getElementById(desktopId);
-        const m = document.getElementById(mobileId);
-        if (!d || !m) return;
-        new MutationObserver(() => m.classList.toggle(mobileClass, d.classList.contains(desktopClass)))
-          .observe(d, { attributes: true, attributeFilter: ['class'] });
-      }
-      // Called after renderPage resolves
-      function initMobileBarSync() {
-        syncMobileState('ap-add-btn', 'ap-mob-crate', 'btn-add--active', 'ap-mobile-act-btn--active');
-        syncMobileState('ap-ll-btn',  'ap-mob-ll',    'btn-ll--active',  'ap-mobile-act-btn--active');
-        const recD = document.getElementById('ap-rec-btn');
-        const recM = document.getElementById('ap-mob-rec');
-        if (recD && recM) {
-          function applyRecState() {
-            recM.disabled = recD.disabled;
-            if (recD.classList.contains('btn-pick--active')) {
-              recM.textContent = 'Your pick \u2713';
-              recM.classList.add('ap-mob-rec-btn--active');
-            }
-            if (recD.disabled && !recD.classList.contains('btn-pick--active')) {
-              recM.textContent = 'Already picked this week';
-            }
-          }
-          applyRecState(); // sync initial state
-          new MutationObserver(applyRecState).observe(recD, { attributes: true, attributeFilter: ['class', 'disabled'] });
-        }
-      }
-      // renderPage is async; poll briefly for the buttons to appear
-      (function waitForBar() {
-        if (document.getElementById('ap-mob-crate') || document.getElementById('ap-mob-rec')) {
-          initMobileBarSync();
-        } else {
-          setTimeout(waitForBar, 100);
-        }
-      })();
-    })();
   </script>
 </body>
 </html>
