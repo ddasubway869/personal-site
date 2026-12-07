@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="apple-mobile-web-app-title" content="ARVL"/>
-  <link rel="stylesheet" href="/style.css?v=147" />
+  <link rel="stylesheet" href="/style.css?v=148" />
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -31,23 +31,27 @@
 
       <!-- Top-level tabs: Feed | Discussion -->
       <nav class="ap-tabs" id="cp-top-tabs" style="margin-bottom:.5rem">
-        <button class="ap-tab-btn" data-tab="feed">Feed</button>
-        <button class="ap-tab-btn ap-tab-btn--active" data-tab="discussion">Discussion</button>
+        <button class="ap-tab-btn ap-tab-btn--active" data-tab="feed">Feed</button>
+        <button class="ap-tab-btn" data-tab="discussion">Discussion</button>
       </nav>
 
       <!-- ── Feed tab ──────────────────────────────────── -->
-      <div id="cp-tab-feed" hidden>
+      <div id="cp-tab-feed">
+        <div class="cp-scope" id="cp-scope" role="group" aria-label="Show">
+          <button class="cp-scope-btn cp-scope-btn--active" data-scope="all">Everyone</button>
+          <button class="cp-scope-btn" data-scope="following">Following</button>
+        </div>
         <div class="cp-feed" id="cp-activity-feed">
           <p class="cp-loading">Loading…</p>
         </div>
       </div>
 
       <!-- ── Discussion tab ────────────────────────────── -->
-      <div id="cp-tab-discussion">
+      <div id="cp-tab-discussion" hidden>
         <!-- Compose box -->
-        <form class="cp-compose" id="cp-compose">
+        <form class="cp-compose cp-compose--collapsed" id="cp-compose">
           <textarea class="cp-compose-input" id="cp-compose-input"
-                    placeholder="What's on your mind?" maxlength="1000" rows="3"></textarea>
+                    placeholder="Start a discussion…" maxlength="1000" rows="1"></textarea>
           <div class="cp-compose-footer">
             <select class="cp-category-select" id="cp-category-select">
               <option value="discussion">Discussion</option>
@@ -63,14 +67,17 @@
         </form>
 
         <!-- Filter bar -->
-        <div class="cp-filters" id="cp-filters">
-          <button class="cp-filter-btn cp-filter-btn--active" data-cat="">All</button>
-          <button class="cp-filter-btn" data-cat="discussion">Discussion</button>
-          <button class="cp-filter-btn" data-cat="feature-request">Feature Request</button>
-          <button class="cp-filter-btn" data-cat="bug">Bug Report</button>
-          <button class="cp-filter-btn" data-cat="question">Question</button>
-          <button class="cp-filter-btn" data-cat="feedback">Feedback</button>
-          <button class="cp-filter-btn cp-filter-btn--admin" data-cat="admin-replied">Admin Replied</button>
+        <div class="cp-filter-row">
+          <label class="cp-filter-label" for="cp-filter-select">Show</label>
+          <select class="cp-category-select cp-filter-select" id="cp-filter-select">
+            <option value="">All posts</option>
+            <option value="discussion">Discussion</option>
+            <option value="question">Questions</option>
+            <option value="feature-request">Feature requests</option>
+            <option value="bug">Bug reports</option>
+            <option value="feedback">Feedback</option>
+            <option value="admin-replied">Admin replied</option>
+          </select>
         </div>
 
         <!-- Discussion posts -->
@@ -638,6 +645,18 @@
     input.addEventListener('input', () => {
       counter.textContent = 1000 - input.value.length;
     });
+    input.addEventListener('focus', () => {
+      form.classList.remove('cp-compose--collapsed');
+      input.rows = 4;
+    });
+    input.addEventListener('blur', () => {
+      setTimeout(() => {
+        if (!input.value.trim() && !form.contains(document.activeElement)) {
+          form.classList.add('cp-compose--collapsed');
+          input.rows = 1;
+        }
+      }, 150);
+    });
 
     form.addEventListener('submit', async e => {
       e.preventDefault();
@@ -679,11 +698,9 @@
   // ── Filter bar ─────────────────────────────────────────────
   let _activeFilter = '';
   function wireFilterBtns() {
-    document.getElementById('cp-filters')?.querySelectorAll('.cp-filter-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        _activeFilter = btn.dataset.cat;
-        document.querySelectorAll('.cp-filter-btn').forEach(b =>
-          b.classList.toggle('cp-filter-btn--active', b === btn));
+    const sel = document.getElementById('cp-filter-select');
+    sel?.addEventListener('change', async () => {
+        _activeFilter = sel.value;
         let url;
         if (_activeFilter === 'admin-replied') url = '/community/posts?adminReplied=1';
         else if (_activeFilter)                url = `/community/posts?category=${_activeFilter}`;
@@ -695,7 +712,6 @@
           const d = await r.json();
           renderFeed(d.posts || []);
         } catch { feed.innerHTML = '<p class="cp-empty">Failed to load.</p>'; }
-      });
     });
   }
 
@@ -756,23 +772,44 @@
     const userLink   = `/u/${esc(item.username)}`;
     const star       = item.isSupporter ? '<span class="supporter-star" title="ARVL Supporter">★</span>' : '';
 
-    if (item.type === 'pick') {
+    if (item.type === 'pick' && !item.week) {
+      // Earlier weeks: a compact row, not a full card
+      const wk = item.weekKey && /-W\d+$/.test(item.weekKey) ? `Week ${+item.weekKey.split('-W')[1]}` : relativeTime(item.createdAt);
       return `
-        <div class="cp-activity-item">
-          <p class="cp-activity-meta">
-            <a href="${userLink}" class="username-link">${esc(item.username)}${star}</a>
-            <span class="cp-activity-verb"> picked</span>
-            <span class="cp-time">${relativeTime(item.createdAt)}</span>
-          </p>
-          <a href="${albumLink}" class="cp-activity-album">
-            ${item.coverUrl ? `<div class="cp-activity-cover" style="${coverStyle}"></div>` : ''}
-            <div class="cp-activity-album-info">
-              <p class="cp-activity-title">${esc(item.title)}</p>
-              <p class="cp-activity-artist">${esc(item.artist)}</p>
+        <a class="cp-pick-row" href="${albumLink}">
+          <span class="cp-pick-row-cover" ${item.coverUrl ? `style="${coverStyle}"` : ''}></span>
+          <span class="cp-pick-row-text">
+            <span class="cp-pick-row-title">${esc(item.title)}</span>
+            <span class="cp-pick-row-meta">${esc(item.artist)} · @${esc(item.username)} · ${wk}</span>
+            ${item.note ? `<span class="cp-pick-row-note">“${esc(item.note)}”</span>` : ''}
+          </span>
+        </a>`;
+    }
+
+    if (item.type === 'pick') {
+      const w = item.week;   // this week's listen info, when the pick is from this week
+      const isDz = String(item.spotifyId).startsWith('dz_');
+      const listenHref = isDz
+        ? `https://open.spotify.com/search/${encodeURIComponent(item.title + ' ' + item.artist)}`
+        : `https://open.spotify.com/album/${encodeURIComponent(item.spotifyId)}`;
+      const listenBtn = w && !w.isMine
+        ? `<button class="wk-btn wk-btn--listen${w.iListened ? ' wk-btn--on' : ''}" data-act="listen" data-id="${esc(item.spotifyId)}"${w.iListened ? ' disabled' : ''}>${w.iListened ? '✓ Listening' : "🎧 I'm listening"}</button>`
+        : '';
+      return `
+        <article class="wk-card cp-pick${w?.isMine ? ' wk-card--mine' : ''}">
+          <a class="wk-cover" href="${albumLink}" ${item.coverUrl ? `style="${coverStyle}"` : ''} aria-label="Open ${esc(item.title)}"></a>
+          <div class="wk-body">
+            <p class="wk-by cp-pick-by"><a href="${userLink}">@${esc(item.username)}</a>${star} picked · ${w ? 'this week' : relativeTime(item.createdAt)}</p>
+            <a class="wk-album" href="${albumLink}">${esc(item.title)}</a>
+            <p class="wk-artist">${esc(item.artist)}</p>
+            ${w ? `<p class="wk-listeners">${feedListenersLine(w)}</p>` : ''}
+            ${item.note ? `<p class="wk-note">“${esc(item.note)}”</p>` : ''}
+            <div class="wk-actions">
+              <a class="wk-btn" href="${listenHref}" target="_blank" rel="noopener">▶ Listen</a>
+              ${listenBtn}
             </div>
-          </a>
-          ${item.note ? `<p class="cp-activity-note">"${esc(item.note)}"</p>` : ''}
-        </div>`;
+          </div>
+        </article>`;
     }
 
     if (item.type === 'collect') {
@@ -921,27 +958,81 @@
       </div>`;
   }
 
+  function feedListenersLine(p) {
+    const others = p.listenerCount - (p.iListened ? 1 : 0);
+    const names  = (p.listeners || []).map(u => `<a href="/u/${encodeURIComponent(u)}">${esc(u)}</a>`);
+    if (p.iListened) return others <= 0 ? "You're listening" : `You and ${others} other${others === 1 ? '' : 's'} are listening`;
+    if (others <= 0) return '';
+    if (others === 1) return `${names[0] || '1 person'} is listening`;
+    if (others === 2 && names.length === 2) return `${names[0]} and ${names[1]} are listening`;
+    return names[0] ? `${names[0]} and ${others - 1} others are listening` : `${others} people are listening`;
+  }
+
+  let _feedScope = 'all';
   async function loadFeed() {
     const feedEl = document.getElementById('cp-activity-feed');
+    feedEl.innerHTML = '<p class="cp-loading">Loading…</p>';
     try {
-      const r = await fetch('/community/feed');
+      const [r, wr] = await Promise.all([
+        fetch(`/community/feed${_feedScope === 'all' ? '?scope=all' : ''}`),
+        fetch('/recommendations/week').catch(() => null),
+      ]);
       if (!r.ok) throw new Error();
       const d = await r.json();
-      const items = d.items || [];
+      const week = wr && wr.ok ? await wr.json() : null;
+      const byId = new Map((week?.picks || []).map(p => [p.spotifyId, p]));
+      const items = (d.items || []).map(it =>
+        it.type === 'pick' && week && it.weekKey === week.weekKey && byId.has(it.spotifyId)
+          ? { ...it, week: byId.get(it.spotifyId) } : it);
       if (!items.length) {
-        feedEl.innerHTML = '<p class="cp-empty">No activity yet. Follow some members to see their picks here.</p>';
+        feedEl.innerHTML = _feedScope === 'all'
+          ? '<p class="cp-empty">Nothing here yet.</p>'
+          : '<p class="cp-empty">Nobody you follow has picked anything yet. Tap a name on someone’s pick to follow them.</p>';
         return;
       }
       const grouped = groupCollects(mergeCollectComments(items));
+      let earlierShown = false;
       feedEl.innerHTML = grouped.map(item => {
-        if (item._group === 'collect') return fmtCollectGroup(item);
-        if (item._group === 'collect-comment') return fmtCollectComment(item);
-        return fmtActivityItem(item);
+        let head = '';
+        if (!earlierShown && item.type === 'pick' && !item.week && grouped.some(g => g.week)) {
+          earlierShown = true;
+          head = '<p class="cp-feed-divider">Earlier</p>';
+        }
+        if (item._group === 'collect') return head + fmtCollectGroup(item);
+        if (item._group === 'collect-comment') return head + fmtCollectComment(item);
+        return head + fmtActivityItem(item);
       }).join('');
+      feedEl.querySelectorAll('[data-act="listen"]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            const res = await fetch('/listens/' + encodeURIComponent(btn.dataset.id), { method: 'POST' });
+            if (!res.ok) throw new Error();
+            const w = byId.get(btn.dataset.id);
+            if (w && !w.iListened) { w.iListened = true; w.listenerCount += 1; }
+            btn.classList.add('wk-btn--on');
+            btn.textContent = '✓ Listening';
+            const line = btn.closest('.wk-card').querySelector('.wk-listeners');
+            if (line && w) line.innerHTML = feedListenersLine(w);
+          } catch {
+            btn.disabled = false;
+            showToast('Something went wrong.');
+          }
+        });
+      });
     } catch {
       feedEl.innerHTML = '<p class="cp-empty">Failed to load feed.</p>';
     }
   }
+
+  document.querySelectorAll('.cp-scope-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.scope === _feedScope) return;
+      _feedScope = btn.dataset.scope;
+      document.querySelectorAll('.cp-scope-btn').forEach(b => b.classList.toggle('cp-scope-btn--active', b === btn));
+      loadFeed();
+    });
+  });
 
   // ── Tab switching ──────────────────────────────────────────
   let feedLoaded = false;
@@ -970,6 +1061,7 @@
     me = await initHeader({ active: 'community' });
     wireComposeForm();
     wireFilterBtns();
+    if (!new URLSearchParams(location.search).get('post')) showTab('feed');
     await loadPosts();
   })();
   </script>

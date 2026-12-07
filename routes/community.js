@@ -175,6 +175,9 @@ router.get('/feed', requireAuth, async (req, res) => {
   try {
     const db    = await getDb();
     const userId = req.session.userId;
+    // scope=all: everyone's picks and album comments. Collection adds stay
+    // limited to people you follow, so the feed doesn't flood.
+    const all = req.query.scope === 'all' ? 1 : 0;
     const items = await db.all(
       `SELECT 'pick'  AS type,
               COALESCE(u.username, SUBSTR(u.email,1,INSTR(u.email,'@')-1)) AS username,
@@ -194,7 +197,7 @@ router.get('/feed', requireAuth, async (req, res) => {
        JOIN   users u        ON u.id = r.user_id
        JOIN   albums a       ON a.id = r.album_id
        LEFT   JOIN user_follows f ON f.following_id = r.user_id AND f.follower_id = ?
-       WHERE  (f.id IS NOT NULL OR r.user_id = ?)
+       WHERE  (? = 1 OR f.id IS NOT NULL OR r.user_id = ?)
 
        UNION ALL
 
@@ -238,12 +241,12 @@ router.get('/feed', requireAuth, async (req, res) => {
        JOIN   users u        ON u.id = cm.user_id
        JOIN   albums a       ON a.id = cm.album_id
        LEFT   JOIN user_follows f ON f.following_id = cm.user_id AND f.follower_id = ?
-       WHERE  (f.id IS NOT NULL OR cm.user_id = ?)
+       WHERE  (? = 1 OR f.id IS NOT NULL OR cm.user_id = ?)
 
        ORDER  BY createdAt DESC LIMIT 100`,
-      userId, userId, userId,
+      userId, userId, all, userId,
       userId, userId,
-      userId, userId, userId
+      userId, userId, all, userId
     );
     res.json({ items });
   } catch (err) {
