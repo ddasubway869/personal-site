@@ -4,6 +4,7 @@ const router      = express.Router();
 const { getDb }   = require('../db');
 const scheduler   = require('../lib/scheduler');
 const deleteUser  = require('../lib/deleteUser');
+const { buildClosingEmail } = require('../lib/closingEmail');
 
 function requireSecret(req, res, next) {
   if (req.query.secret !== process.env.SESSION_SECRET) {
@@ -72,6 +73,11 @@ router.get('/dashboard', requireAdmin, async (req, res) => {
     ORDER  BY week_key DESC
     LIMIT  20
   `);
+
+  const closingSent = (await db.get(
+    `SELECT COUNT(DISTINCT recipient) AS n FROM email_logs WHERE type = 'closing' AND status = 'sent'`
+  )).n;
+  const closingRecipients = users.filter(u => u.verified).length;
 
   const secret = req.query.secret;
   const totalUsers      = users.length;
@@ -265,6 +271,19 @@ router.get('/dashboard', requireAdmin, async (req, res) => {
     <span>dashboard</span>
     <button class="theme-btn" onclick="toggleTheme()" id="theme-btn" style="margin-left:auto;">Light mode</button>
   </div>
+
+  <section id="closing-panel" style="border:1px solid var(--border);border-radius:10px;padding:1.25rem 1.5rem;margin-bottom:2rem;">
+    <h2 style="margin:0 0 .35rem;">Closing announcement</h2>
+    <p style="color:var(--muted);font-size:.8125rem;margin-bottom:1rem;">
+      "ARVL is closing on December 31". Sent to <strong id="closing-sent">${closingSent}</strong>
+      of ${closingRecipients} verified members so far. Nobody gets it twice.
+    </p>
+    <div style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;">
+      <button id="closing-test-btn" style="background:none;border:1px solid var(--border);border-radius:6px;padding:.4rem .8rem;font-size:.8rem;cursor:pointer;color:var(--text);font-family:inherit;">Send test to me</button>
+      <button id="closing-all-btn" style="background:none;border:1px solid #ef5350;border-radius:6px;padding:.4rem .8rem;font-size:.8rem;cursor:pointer;color:#ef5350;font-family:inherit;">Send to all members…</button>
+      <span id="closing-status" style="font-size:.8rem;color:var(--muted);"></span>
+    </div>
+  </section>
 
   <div class="stats">
     <div class="stat">
@@ -584,6 +603,35 @@ router.get('/dashboard', requireAdmin, async (req, res) => {
       });
     }
 
+    // Closing announcement
+    (() => {
+      const status = document.getElementById('closing-status');
+      const post   = async (url, body) => {
+        const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'Failed.');
+        return d;
+      };
+      document.getElementById('closing-test-btn').addEventListener('click', async e => {
+        const btn = e.currentTarget; btn.disabled = true; status.textContent = 'Sending test…';
+        try { const d = await post('/admin/closing-email/test'); status.textContent = 'Test sent to ' + d.to + '.'; }
+        catch (err) { status.textContent = err.message; }
+        finally { btn.disabled = false; }
+      });
+      document.getElementById('closing-all-btn').addEventListener('click', async e => {
+        const typed = prompt('This emails every verified member that ARVL is closing on December 31. ' +
+                             'Members who already got it are skipped.\\n\\nType SEND to confirm:');
+        if (typed === null) return;
+        if (typed.trim() !== 'SEND') { alert('Nothing was sent.'); return; }
+        const btn = e.currentTarget; btn.disabled = true; status.textContent = 'Starting…';
+        try {
+          const d = await post('/admin/closing-email/send-all', { confirm: 'SEND' });
+          status.textContent = 'Sending to ' + d.toSend + ' members in the background (' + d.alreadySent +
+                               ' already had it). Reload in a few minutes to see progress, or check the Emails tab.';
+        } catch (err) { status.textContent = err.message; btn.disabled = false; }
+      });
+    })();
+
     // Admin toggle buttons
     document.querySelectorAll('.admin-toggle-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -824,6 +872,82 @@ router.delete('/users/:id', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('Admin delete user error:', err.message);
     res.status(500).json({ error: 'Server error.' });
+  }
+});
+
+// ── Closing announcement ──────────────────────────────────
+// Test: sends only to the logged-in admin's own email (not logged as 'closing',
+// so they still get the real one). Send-all: every verified member who hasn't
+// already been sent it; runs in the background, one email every 200ms.
+let closingSendRunning = false;
+
+async function sendClosingTo(db, u, type) {
+  const name = u.username || u.email.split('@')[0];
+  const unsubscribeUrl = u.unsubscribe_token
+    ? `${process.env.BASE_URL || 'https://arvl.app'}/auth/unsubscribe?token=${u.unsubscribe_token}`
+    : null;
+  const { subject, text, html } = buildClosingEmail({ name, unsubscribeUrl });
+  const mailer = require('../lib/mailer');
+  try {
+    await mailer.sendMail({ from: `"ARVL" <${process.env.MAIL_FROM}>`, to: u.email, subject, text, html });
+    await db.run(`INSERT INTO email_logs (type, recipient, status) VALUES (?, ?, 'sent')`, type, u.email);
+    return true;
+  } catch (err) {
+    console.error(`[closing-email] Failed for ${u.email}:`, err.message);
+    await db.run(`INSERT INTO email_logs (type, recipient, status) VALUES (?, ?, 'failed')`, type, u.email).catch(() => {});
+    return false;
+  }
+}
+
+router.post('/closing-email/test', requireAdmin, async (req, res) => {
+  if (!req.session?.userId) return res.status(400).json({ error: 'Log in with your admin account to send a test.' });
+  try {
+    const db = await getDb();
+    const me = await db.get('SELECT username, email, unsubscribe_token FROM users WHERE id = ?', req.session.userId);
+    if (!me) return res.status(404).json({ error: 'Account not found.' });
+    const ok = await sendClosingTo(db, me, 'closing-test');
+    if (!ok) return res.status(500).json({ error: 'Sending failed. Check the server logs.' });
+    res.json({ ok: true, to: me.email });
+  } catch (err) {
+    console.error('closing-email test error:', err.message);
+    res.status(500).json({ error: 'Server error.' });
+  }
+});
+
+router.post('/closing-email/send-all', requireAdmin, async (req, res) => {
+  if (req.body?.confirm !== 'SEND') return res.status(400).json({ error: 'Confirmation missing.' });
+  if (closingSendRunning) return res.status(409).json({ error: 'A send is already running.' });
+  try {
+    const db  = await getDb();
+    const all = await db.all('SELECT id, username, email, unsubscribe_token FROM users WHERE verified = 1');
+    const sent = new Set((await db.all(
+      `SELECT DISTINCT recipient FROM email_logs WHERE type = 'closing' AND status = 'sent'`
+    )).map(r => r.recipient));
+    const todo = all.filter(u => !sent.has(u.email));
+
+    closingSendRunning = true;
+    res.json({ ok: true, toSend: todo.length, alreadySent: all.length - todo.length });
+
+    (async () => {
+      let ok = 0;
+      try {
+        for (const u of todo) {
+          // Skip anyone deleted since the list was loaded, or already sent by another run.
+          const still = await db.get('SELECT 1 FROM users WHERE id = ?', u.id);
+          const done  = await db.get(`SELECT 1 FROM email_logs WHERE type = 'closing' AND status = 'sent' AND recipient = ?`, u.email);
+          if (!still || done) continue;
+          if (await sendClosingTo(db, u, 'closing')) ok++;
+          await new Promise(r => setTimeout(r, 200));
+        }
+      } finally {
+        closingSendRunning = false;
+        console.log(`[closing-email] Sent to ${ok} of ${todo.length} members.`);
+      }
+    })();
+  } catch (err) {
+    closingSendRunning = false;
+    console.error('closing-email send-all error:', err.message);
+    if (!res.headersSent) res.status(500).json({ error: 'Server error.' });
   }
 });
 
