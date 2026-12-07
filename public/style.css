@@ -5528,7 +5528,7 @@ html.light .cp-status-badge--resolved { color: #15803d; border-color: #15803d; b
 .pw-artist, .pw-by { font-size: .75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (min-width: 720px) {
-  .wk-section { padding-top: 3.5rem; }
+  .wk-section { padding-top: 6.5rem; }
   .wk-heading { font-size: 2.25rem; }
   .wk-cover { width: 132px; height: 132px; }
   .wk-card { gap: 1.5rem; padding: 1.5rem 0; }
@@ -5539,3 +5539,72 @@ html.light .cp-status-badge--resolved { color: #15803d; border-color: #15803d; b
 /* Old home sections are replaced by the redesign */
 .home-v2 .picks-page,
 .home-v2 .recent-page { display: none !important; }
+
+/* ══ Home: mobile clarity pass ══════════════════════════════ */
+/* Your pick status / Add your pick, right under the heading */
+.yp-top { margin: 0 0 1.25rem; }
+.yp-status {
+  display: flex; align-items: center; gap: .75rem; text-decoration: none; color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: .6rem .75rem;
+}
+.yp-thumb {
+  flex: 0 0 auto; width: 44px; height: 44px; border-radius: var(--radius-sm);
+  background: var(--surface) center / cover no-repeat;
+}
+.yp-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .4rem; min-width: 0; font-size: .9375rem; }
+.yp-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.yp-label { flex-basis: 100%; font-size: .6875rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.yp-count { font-size: .8125rem; color: var(--muted); }
+.yp-count::before { content: '· '; }
+.yp-add {
+  display: flex; align-items: center; gap: .85rem; width: 100%; text-align: left;
+  background: var(--text); color: var(--bg); border: none; border-radius: var(--radius);
+  padding: .85rem 1rem; font: inherit; cursor: pointer;
+}
+.yp-add > span:last-child { display: flex; flex-direction: column; gap: .1rem; }
+.yp-add strong { font-size: 1rem; }
+.yp-add > span:last-child > span { font-size: .8125rem; opacity: .75; }
+.yp-add-plus {
+  flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%;
+  border: 2px solid currentColor; display: flex; align-items: center; justify-content: center;
+  font-size: 1.4rem; line-height: 1; font-weight: 400;
+}
+
+/* Listeners line now sits under "Picked by" */
+.wk-listeners { margin: -.25rem 0 .5rem; }
+.wk-card--mine .wk-listeners { margin-bottom: .75rem; }
+
+.pw-more {
+  display: none; width: 100%; background: none; border: 1px solid var(--border);
+  border-radius: 999px; padding: .7rem; font: inherit; font-size: .875rem; font-weight: 600;
+  color: var(--text); cursor: pointer;
+}
+
+@media (max-width: 719px) {
+  /* Clear the fixed top bar so "Week N" isn't hidden under it */
+  .wk-section { padding-top: 5rem; }
+  /* Bigger, thumb-sized buttons */
+  .wk-actions { gap: .5rem; flex-wrap: nowrap; }
+  .wk-btn { flex: 1; justify-content: center; min-height: 44px; font-size: .875rem; padding: .5rem .6rem; }
+  .wk-cover { width: 84px; height: 84px; }
+  .wk-card { gap: .85rem; }
+
+  /* Previous weeks: smaller covers that run off the edge, so it reads as a swipe row */
+  .pw-row {
+    grid-auto-columns: 96px; gap: .6rem; margin: 0 -16px; padding: 0 16px .35rem;
+    scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none;
+  }
+  .pw-row::-webkit-scrollbar { display: none; }
+  .pw-item { scroll-snap-align: start; }
+  .pw-cover { width: 96px; height: 96px; }
+  .pw-week { margin-bottom: 1.4rem; }
+  /* Three weeks to start, the rest behind a button */
+  #pw-list:not(.pw-all) .pw-week:nth-child(n+4) { display: none; }
+  .pw-more { display: block; }
+}
+
+@media (max-width: 767px) {
+  /* Labelled Pick button in the bottom bar */
+  .bn-tab--plus { flex-direction: column; gap: 3px; color: var(--text); font-size: .65rem; font-weight: 600; }
+  .bn-plus-circle { width: 34px; height: 34px; }
+}

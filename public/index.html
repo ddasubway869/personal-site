@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="apple-mobile-web-app-title" content="ARVL"/>
   <script>if(sessionStorage.getItem('arvl_intro_done'))document.documentElement.classList.add('skip-intro');</script>
-  <link rel="stylesheet" href="style.css?v=140" />
+  <link rel="stylesheet" href="style.css?v=146" />
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -33,14 +33,9 @@
       <p class="wk-eyebrow" id="wk-eyebrow">This week</p>
       <h1 class="wk-heading">This week's picks</h1>
       <p class="wk-sub" id="wk-sub">&nbsp;</p>
+      <div class="yp-top" id="yp-top" hidden></div>
       <div class="wk-list" id="wk-list"><p class="wk-empty">Loading…</p></div>
       <p class="wk-gate" id="wk-gate" hidden><button class="link-btn" id="wk-gate-login">Log in</button> to see who picked what, and why.</p>
-    </section>
-
-    <!-- Your pick -->
-    <section class="yp-section" id="yp-section" hidden>
-      <h2 class="yp-title">Your pick</h2>
-      <div id="yp-inner"></div>
     </section>
 
     <!-- Search -->
@@ -337,7 +332,7 @@
     </div>
   </aside>
 
-  <script src="/js/common.js?v=10"></script>
+  <script src="/js/common.js?v=11"></script>
   <script>
     // ── Utilities ──────────────────────────────────────────
     function isoWeekKey(d = new Date()) {
@@ -1702,12 +1697,12 @@
             <a class="wk-album" href="${href}">${esc(p.title)}</a>
             <p class="wk-artist">${esc(p.artist)}</p>
             ${members ? `<p class="wk-by">${p.isMine ? 'Your pick' : `Picked by <a href="/u/${encodeURIComponent(p.username)}">@${esc(p.username)}</a>`}</p>` : ''}
+            ${members ? `<p class="wk-listeners">${listenersLine(p)}</p>` : ''}
             ${members && p.note ? `<p class="wk-note">“${esc(p.note)}”</p>` : ''}
             <div class="wk-actions">
               <button class="wk-btn" data-act="play">▶ Listen</button>
               ${listenBtn}
             </div>
-            ${members ? `<p class="wk-listeners">${listenersLine(p)}</p>` : ''}
           </div>
         </article>`;
     }
@@ -1754,21 +1749,25 @@
         wireWeekCards(list, d.picks);
         document.getElementById('wk-gate').hidden = d.members || n === 0;
 
-        // Your pick + search heading
+        // Your pick status (or the button to add one) + search heading
         const mine = d.picks.find(p => p.isMine);
-        const yp   = document.getElementById('yp-section');
+        const yp   = document.getElementById('yp-top');
         yp.hidden  = !d.members;
         if (d.members) {
-          document.getElementById('yp-inner').innerHTML = mine
-            ? `<div class="yp-card">
-                 <a class="yp-cover" href="/album/${encodeURIComponent(mine.spotifyId)}" ${mine.coverUrl ? `style="background-image:url('${esc(mine.coverUrl)}')"` : ''}></a>
-                 <div><a class="wk-album" href="/album/${encodeURIComponent(mine.spotifyId)}">${esc(mine.title)}</a>
-                   <p class="wk-artist">${esc(mine.artist)}</p>
-                   <p class="wk-listeners">${mine.listenerCount
-                     ? `${mine.listenerCount} ${mine.listenerCount === 1 ? 'person is' : 'people are'} listening to your pick`
-                     : 'Nobody has listened yet. It goes out in Friday’s email.'}</p></div>
-               </div>`
-            : `<p class="yp-empty">You haven't picked yet this week. ${matchMedia('(max-width: 767px)').matches ? 'Tap + to add one.' : 'Search below to add one.'}</p>`;
+          yp.innerHTML = mine
+            ? `<a class="yp-status" href="/album/${encodeURIComponent(mine.spotifyId)}">
+                 <span class="yp-thumb" ${mine.coverUrl ? `style="background-image:url('${esc(mine.coverUrl)}')"` : ''}></span>
+                 <span class="yp-text"><span class="yp-label">Your pick</span>
+                   <strong>${esc(mine.title)}</strong>
+                   <span class="yp-count">${mine.listenerCount
+                     ? `${mine.listenerCount} listening`
+                     : 'Goes out in Friday’s email'}</span></span>
+               </a>`
+            : `<button class="yp-add" id="yp-add">
+                 <span class="yp-add-plus" aria-hidden="true">+</span>
+                 <span><strong>Add your pick</strong><span>One album you’ve had on repeat this week</span></span>
+               </button>`;
+          document.getElementById('yp-add')?.addEventListener('click', openPickSearch);
           document.getElementById('search-heading').textContent = mine ? 'Find an album' : 'Add your pick for this week';
           document.getElementById('search-sub').textContent     = mine ? 'Search to explore, save to your collection, or listen later.' : "One album a week. What's been on repeat?";
         } else {
@@ -1778,6 +1777,15 @@
       } catch {
         list.innerHTML = `<p class="wk-empty">Couldn't load this week's picks.</p>`;
       }
+    }
+
+    // Phones search in the bottom sheet; desktop uses the search box on the page
+    function openPickSearch() {
+      const plus = document.getElementById('bn-plus-btn');
+      if (plus && getComputedStyle(plus).display !== 'none' && plus.offsetParent !== null) { plus.click(); return; }
+      const input = document.getElementById('search-input');
+      input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      input.focus({ preventScroll: true });
     }
 
     async function loadPastWeeks() {
@@ -1798,6 +1806,13 @@
                 </a>`).join('')}
             </div>
           </div>`).join('');
+        if (d.weeks.length > 3) {
+          const more = document.createElement('button');
+          more.className = 'pw-more';
+          more.textContent = 'Show more weeks';
+          more.addEventListener('click', () => { document.getElementById('pw-list').classList.add('pw-all'); more.remove(); });
+          document.getElementById('pw-list').after(more);
+        }
         document.getElementById('pw-section').hidden = false;
       } catch {}
     }
