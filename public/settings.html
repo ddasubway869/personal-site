@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"/>
   <meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)"/>
   <meta name="theme-color" content="#f5f5f3" media="(prefers-color-scheme: light)"/>
-  <link rel="stylesheet" href="/style.css?v=137"/>
+  <link rel="stylesheet" href="/style.css?v=138"/>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -86,6 +86,18 @@
           <p class="form-status" id="s-status" aria-live="polite"></p>
         </div>
 
+        <!-- Your data -->
+        <section class="settings-section settings-export">
+          <h2 class="settings-section-title">Your data</h2>
+          <p class="settings-danger-text">
+            ARVL is closing on December 31. Download a copy of everything you've shared here,
+            including your picks and notes, ratings, comments, community posts, crate, listen later
+            list and follows, as a single file.
+          </p>
+          <button class="btn btn-ghost" id="s-export">Download my data</button>
+          <p class="form-status" id="s-export-status" aria-live="polite"></p>
+        </section>
+
         <!-- Delete account -->
         <section class="settings-section settings-danger">
           <h2 class="settings-section-title">Delete account</h2>
@@ -145,6 +157,32 @@
       } finally {
         btn.disabled = false;
         btn.textContent = 'Save changes';
+      }
+    });
+
+    // Download my data
+    document.getElementById('s-export').addEventListener('click', async () => {
+      const btn    = document.getElementById('s-export');
+      const status = document.getElementById('s-export-status');
+      btn.disabled = true;
+      btn.textContent = 'Preparing…';
+      status.textContent = ''; status.className = 'form-status';
+      try {
+        const r = await fetch('/settings/export', { cache: 'no-store' });
+        if (!r.ok) throw new Error();
+        const name = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'arvl-data.json';
+        const url  = URL.createObjectURL(await r.blob());
+        const a    = Object.assign(document.createElement('a'), { href: url, download: name });
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        status.textContent = 'Downloaded.';
+        status.className = 'form-status ok';
+      } catch {
+        status.textContent = 'Something went wrong. Please try again.';
+        status.className = 'form-status err';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Download my data';
       }
     });
 

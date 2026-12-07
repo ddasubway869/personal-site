@@ -4523,7 +4523,10 @@ html.light .cp-status-badge--resolved { color: #15803d; border-color: #15803d; b
 }
 .btn-danger:hover    { background: var(--error); color: var(--bg); }
 .btn-danger:disabled { opacity: .5; cursor: not-allowed; }
-.settings-danger .form-status { text-align: left; }
+.settings-danger .form-status,
+.settings-export .form-status { text-align: left; }
+.settings-export { margin-top: 3rem; }
+.settings-export + .settings-danger { margin-top: 1rem; }
 
 /* ── Profile hero additions ─────────────────────────────── */
 .up-hero-bio {
