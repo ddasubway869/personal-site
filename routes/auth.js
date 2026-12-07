@@ -13,9 +13,6 @@ const TOKEN_TTL   = 24 * 60 * 60; // 24 hours in seconds
 
 // ── POST /auth/register ───────────────────────────────────
 router.post('/register', async (req, res) => {
-  // ARVL is winding down: no new accounts.
-  return res.status(403).json({ error: 'ARVL is closing and is no longer accepting new members.' });
-
   const { email, password, username } = req.body;
 
   if (!email || !EMAIL_RE.test(email)) {

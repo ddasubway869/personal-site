@@ -15,9 +15,9 @@ function getStripe() {
 
 // POST /support/checkout — create a Stripe Checkout session
 router.post('/checkout', async (req, res) => {
-  // ARVL is winding down: no new payments. (The webhook below stays live so
-  // any checkout already in progress still completes normally.)
-  return res.status(403).json({ error: 'ARVL is closing and is no longer accepting support payments.' });
+  // Support payments are paused while ARVL's future is decided. (The webhook
+  // below stays live so any checkout already in progress still completes.)
+  return res.status(403).json({ error: 'Support payments are paused right now.' });
 
   if (!req.session.userId) return res.status(401).json({ error: 'Login required.' });
 
