@@ -104,7 +104,9 @@ router.get('/email/:spotifyId', async (req, res) => {
     if (!member || !album) {
       return res.status(404).send(page('Link expired', `<h1>That link didn't work</h1><p>It may be out of date.</p><a class="btn" href="${BASE_URL}">Go to ARVL</a>`));
     }
-    const spotify = `https://open.spotify.com/album/${encodeURIComponent(spotifyId)}`;
+    const spotify = spotifyId.startsWith('dz_')
+      ? `https://open.spotify.com/search/${encodeURIComponent(`${album.title} ${album.artist}`)}`
+      : `https://open.spotify.com/album/${encodeURIComponent(spotifyId)}`;
     res.set('Cache-Control', 'no-store');
     res.send(page('Listening', `
       <h1 id="h">Marking you as listening…</h1>
@@ -137,7 +139,7 @@ router.post('/email/:spotifyId', express.urlencoded({ extended: false }), async 
     const r = await recordListen(db, member.id, req.params.spotifyId, weekKey);
     if (!r) return res.status(404).json({ error: 'Album not found.' });
     if (req.is('application/json')) return res.json({ ok: true });
-    res.send(page('Listening', `<h1>Got it. Enjoy the album.</h1><a class="btn" href="https://open.spotify.com/album/${encodeURIComponent(req.params.spotifyId)}">▶ Open in Spotify</a>`));
+    res.send(page('Listening', `<h1>Got it. Enjoy the album.</h1><a class="btn" href="${BASE_URL}/album/${encodeURIComponent(req.params.spotifyId)}">See it on ARVL</a>`));
   } catch (err) {
     console.error('Email listen error:', err.message);
     res.status(500).json({ error: 'Server error.' });
