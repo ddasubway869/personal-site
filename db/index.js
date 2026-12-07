@@ -258,6 +258,10 @@ async function getDb() {
       claimed_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
       PRIMARY KEY (type, week_key, recipient)
     )`,
+    // Discussion: which reply a reply answers (for notifications), and edit times
+    'ALTER TABLE community_replies ADD COLUMN in_reply_to INTEGER REFERENCES community_replies(id) ON DELETE SET NULL',
+    'ALTER TABLE community_replies ADD COLUMN edited_at INTEGER',
+    'ALTER TABLE community_posts ADD COLUMN edited_at INTEGER',
   ]) {
     try { await _db.run(stmt); } catch { /* column already exists */ }
   }

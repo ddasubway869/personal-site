@@ -4,6 +4,41 @@ const router      = express.Router();
 const { getDb }   = require('../db');
 const requireAuth = require('../middleware/requireAuth');
 
+// Discussion replies that concern me: on my post, answering my reply, or
+// mentioning @me anywhere. Returns rows with a `reason`, newest first.
+async function discussionActivity(db, userId, myName, since = 0, limit = 50) {
+  const rows = await db.all(
+    `SELECT COALESCE(u.username, SUBSTR(u.email,1,INSTR(u.email,'@')-1)) AS fromUsername,
+            r.id                  AS replyId,
+            r.body,
+            SUBSTR(p.body, 1, 60) AS postSnippet,
+            p.id                  AS postId,
+            r.created_at          AS createdAt,
+            (p.user_id = ?)       AS onMyPost,
+            (t.user_id = ?)       AS toMe
+     FROM   community_replies r
+     JOIN   users u             ON u.id = r.user_id
+     JOIN   community_posts p   ON p.id = r.post_id
+     LEFT   JOIN community_replies t ON t.id = COALESCE(r.in_reply_to, r.parent_reply_id)
+     WHERE  r.user_id != ? AND r.created_at > ?
+       AND  (p.user_id = ? OR t.user_id = ? OR INSTR(LOWER(r.body), LOWER(?)) > 0)
+     ORDER  BY r.created_at DESC LIMIT 200`,
+    userId, userId, userId, since, userId, userId, '@' + myName
+  );
+  const esc = myName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const mentionRe = new RegExp(`(^|[^\\w@])@${esc}(?![\\w])`, 'i');
+  const out = [];
+  for (const r of rows) {
+    const mentioned = mentionRe.test(r.body);
+    const reason = r.toMe ? 'reply' : r.onMyPost ? 'post_reply' : mentioned ? 'mention' : null;
+    if (!reason) continue;
+    out.push({ fromUsername: r.fromUsername, replyId: r.replyId, body: r.body, postSnippet: r.postSnippet,
+               postId: r.postId, createdAt: r.createdAt, reason });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 // ── GET /notifications ────────────────────────────────────
 router.get('/', requireAuth, async (req, res) => {
   try {
@@ -92,22 +127,8 @@ router.get('/', requireAuth, async (req, res) => {
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, 50);
 
-    // ── Mentions ───────────────────────────────────────────
-    // Replies that start with @myName (case-insensitive)
-    const mentions = await db.all(
-      `SELECT COALESCE(u.username, SUBSTR(u.email,1,INSTR(u.email,'@')-1)) AS fromUsername,
-              r.id                  AS replyId,
-              r.body,
-              SUBSTR(p.body, 1, 60) AS postSnippet,
-              p.id                  AS postId,
-              r.created_at          AS createdAt
-       FROM   community_replies r
-       JOIN   users u             ON u.id = r.user_id
-       JOIN   community_posts p   ON p.id = r.post_id
-       WHERE  LOWER(r.body) LIKE LOWER(?) AND r.user_id != ?
-       ORDER  BY r.created_at DESC LIMIT 50`,
-      `@${myName}%`, userId
-    );
+    // ── Replies and mentions in Discussion ────────────────
+    const mentions = await discussionActivity(db, userId, myName);
 
     // ── Listens on my picks ────────────────────────────────
     const listens = await db.all(
@@ -169,11 +190,7 @@ router.get('/count', requireAuth, async (req, res) => {
         userId, userId, since,
         userId, userId, since
       ),
-      db.get(
-        `SELECT COUNT(*) AS n FROM community_replies r
-         WHERE LOWER(r.body) LIKE LOWER(?) AND r.user_id != ? AND r.created_at > ?`,
-        `@${myName}%`, userId, since
-      ),
+      discussionActivity(db, userId, myName, since, 200).then(rows => ({ n: rows.length })),
       db.get(
         `SELECT COUNT(*) AS n FROM listens l
          JOIN recommendations r ON r.album_id = l.album_id AND r.week_key = l.week_key AND r.user_id = ?
