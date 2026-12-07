@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="apple-mobile-web-app-title" content="ARVL"/>
-  <link rel="stylesheet" href="/style.css?v=147"/>
+  <link rel="stylesheet" href="/style.css?v=148"/>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -89,6 +89,7 @@
           <div class="profile-card-body">
             <p class="profile-card-title">${esc(a.title)}</p>
             <p class="profile-card-artist">${esc(a.artist)}</p>
+            ${type === 'picks' && a.weekKey ? `<p class="profile-card-week">Week ${+String(a.weekKey).split('-W')[1]}</p>` : ''}
             ${type === 'picks' && a.note ? `<p class="profile-card-note">"${esc(a.note)}"</p>` : ''}
             ${genreLabel ? `<span class="genre-tag">${esc(genreLabel)}</span>` : ''}
           </div>
@@ -172,6 +173,7 @@
     const filterWrap = document.getElementById(`pf-filter-${tabKey}`);
     const gridEl     = document.getElementById(`pf-grid-${tabKey}`);
     if (!filterWrap || !gridEl) return;
+    if (albums.length <= 12) { filterWrap.innerHTML = ''; return; }
 
     const hasGenre  = albums.some(a => a.genre);
     const usedCores = hasGenre
@@ -290,6 +292,24 @@
     });
   }
 
+  function listenHref(a) {
+    return String(a.spotifyId).startsWith('dz_')
+      ? `https://open.spotify.com/search/${encodeURIComponent(a.title + ' ' + a.artist)}`
+      : `https://open.spotify.com/album/${encodeURIComponent(a.spotifyId)}`;
+  }
+
+  // listenerCount excludes the picker; listeners excludes the viewer
+  function profileListenersLine(p, isSelf) {
+    const n = p.listenerCount || 0;
+    if (isSelf) return n === 0 ? 'Nobody’s listening yet. It goes out in Friday’s email.' : `${n} ${n === 1 ? 'person is' : 'people are'} listening`;
+    const others = n - (p.iListened ? 1 : 0);
+    const names  = (p.listeners || []).map(u => `<a href="/u/${encodeURIComponent(u)}">${esc(u)}</a>`);
+    if (p.iListened) return others <= 0 ? "You're listening" : `You and ${others} other${others === 1 ? '' : 's'} are listening`;
+    if (others <= 0) return '';
+    if (others === 1) return `${names[0]} is listening`;
+    return `${names[0]} and ${others - 1} other${others - 1 === 1 ? '' : 's'} are listening`;
+  }
+
   function renderPage(data, me) {
     document.title = `${data.username || username} — ARVL`;
     const joined = data.createdAt
@@ -315,12 +335,10 @@
       .slice(0, 3)
       .map(([g]) => g);
 
-    // Current week's pick (Monday-keyed)
-    const _now = new Date();
-    const _mon = new Date(_now);
-    _mon.setUTCDate(_now.getUTCDate() - ((_now.getUTCDay() + 6) % 7));
-    const currentWeekKey = _mon.toISOString().split('T')[0];
-    const weekPick = _picks.find(p => p.weekKey === currentWeekKey) || _picks[0] || null;
+    // This week's pick (server gives the current ISO week key, e.g. 2026-W50)
+    const weekPick  = _picks.find(p => p.weekKey === data.currentWeek) || null;
+    const pastPicks = weekPick ? _picks.filter(p => p !== weekPick) : _picks;
+    const name      = data.username || username;
 
     const main = document.getElementById('page-main');
     main.innerHTML = `
@@ -329,50 +347,50 @@
           <div class="up-hero-avatar">${esc(initial)}</div>
           <div class="up-hero-info">
             <div class="up-hero-top">
-              <h1 class="up-hero-name">${esc(data.username || username)}${data.isSupporter ? '<span class="supporter-star" title="ARVL Supporter">★</span>' : ''}</h1>
-              ${!data.isSelf && me ? `
-                <button class="btn up-follow-btn${data.isFollowing ? ' up-follow-btn--following' : ''}" id="up-follow-btn">
-                  ${data.isFollowing ? 'Following' : 'Follow'}
-                </button>` : ''}
+              <h1 class="up-hero-name">${esc(name)}${data.isSupporter ? '<span class="supporter-star" title="ARVL Supporter">★</span>' : ''}</h1>
             </div>
             ${data.bio ? `<p class="up-hero-bio">${esc(data.bio)}</p>` : ''}
-            ${joined ? `<p class="up-hero-since">Member since ${joined}</p>` : ''}
+            <p class="up-hero-since">${_picks.length} pick${_picks.length === 1 ? '' : 's'} · ${followerCount} follower${followerCount === 1 ? '' : 's'}${joined ? ` · since ${joined}` : ''}</p>
             ${topGenres.length ? `<div class="up-hero-genres">${topGenres.map(g => `<span class="up-genre-pill">${esc(g)}</span>`).join('')}</div>` : ''}
           </div>
         </div>
-        <div class="up-hero-stats">
-          <div class="up-stat"><span class="up-stat-num">${_picks.length}</span><span class="up-stat-label">Picks</span></div>
-          <div class="up-stat"><span class="up-stat-num">${_crate.length}</span><span class="up-stat-label">Saved</span></div>
-          <div class="up-stat"><span class="up-stat-num">${followingCount}</span><span class="up-stat-label">Following</span></div>
-        </div>
+        ${!data.isSelf && me ? `
+          <button class="btn up-follow-btn up-follow-btn--wide${data.isFollowing ? ' up-follow-btn--following' : ''}" id="up-follow-btn">
+            ${data.isFollowing ? 'Following' : 'Follow'}
+          </button>` : ''}
       </div>
 
       ${weekPick ? `
-      <div class="up-shelf-row">
-        ${weekPick ? `
-        <div class="up-shelf-col up-shelf-col--week-pick">
-          <p class="up-featured-label">This Week's Pick</p>
-          <a href="/album/${esc(weekPick.spotifyId)}" class="up-week-pick">
-            <div class="up-week-pick-cover" ${weekPick.coverUrl ? `style="background-image:url('${esc(weekPick.coverUrl)}')"` : ''}></div>
-            <div class="up-week-pick-info">
-              <p class="up-week-pick-title">${esc(weekPick.title)}</p>
-              <p class="up-week-pick-artist">${esc(weekPick.artist)}${weekPick.releaseYear ? `<span class="up-week-pick-year"> · ${esc(String(weekPick.releaseYear))}</span>` : ''}</p>
-              ${weekPick.note ? `<p class="up-week-pick-note">"${esc(weekPick.note)}"</p>` : ''}
+      <section class="up-week">
+        <p class="up-featured-label">${data.isSelf ? 'Your pick this week' : 'Pick this week'}</p>
+        <article class="wk-card up-week-card" data-id="${esc(weekPick.spotifyId)}">
+          <a class="wk-cover" href="/album/${esc(weekPick.spotifyId)}" ${weekPick.coverUrl ? `style="background-image:url('${esc(weekPick.coverUrl)}')"` : ''} aria-label="Open ${esc(weekPick.title)}"></a>
+          <div class="wk-body">
+            <a class="wk-album" href="/album/${esc(weekPick.spotifyId)}">${esc(weekPick.title)}</a>
+            <p class="wk-artist">${esc(weekPick.artist)}${weekPick.releaseYear ? ` · ${esc(String(weekPick.releaseYear))}` : ''}</p>
+            <p class="wk-listeners">${profileListenersLine(weekPick, data.isSelf)}</p>
+            ${weekPick.note ? `<p class="wk-note">“${esc(weekPick.note)}”</p>` : ''}
+            <div class="wk-actions">
+              <a class="wk-btn" href="${listenHref(weekPick)}" target="_blank" rel="noopener">▶ Listen</a>
+              ${!data.isSelf && me ? `<button class="wk-btn${weekPick.iListened ? ' wk-btn--on' : ''}" id="up-listen-btn"${weekPick.iListened ? ' disabled' : ''}>${weekPick.iListened ? '✓ Listening' : "🎧 I'm listening"}</button>` : ''}
             </div>
-          </a>
-        </div>` : ''}
-
-      </div>` : ''}
+          </div>
+        </article>
+      </section>` : (data.isSelf ? `
+      <section class="up-week">
+        <p class="up-featured-label">Your pick this week</p>
+        <a class="up-week-empty" href="/">You haven’t picked yet this week. Add one →</a>
+      </section>` : '')}
 
       <nav class="ap-tabs" style="margin-top:0">
-        <button class="ap-tab-btn ap-tab-btn--active" data-tab="picks">Picks <span class="ap-tab-count">${_picks.length}</span></button>
+        <button class="ap-tab-btn ap-tab-btn--active" data-tab="picks">${weekPick ? 'Past picks' : 'Picks'} <span class="ap-tab-count">${pastPicks.length}</span></button>
         <button class="ap-tab-btn" data-tab="crate">Collection <span class="ap-tab-count">${_crate.length}</span></button>
-        <button class="ap-tab-btn" data-tab="later">Listen Later <span class="ap-tab-count">${_later.length}</span></button>
+        ${data.isSelf ? `<button class="ap-tab-btn" data-tab="later">Listen Later <span class="ap-tab-count">${_later.length}</span></button>` : ''}
       </nav>
 
       <div class="ap-tab-panel" id="up-tab-picks">
         <div id="pf-filter-picks"></div>
-        <div id="pf-grid-picks">${albumGrid(_picks, 'picks', data.isSelf)}</div>
+        <div id="pf-grid-picks" class="pf-grid-picks">${albumGrid(pastPicks, 'picks', data.isSelf)}</div>
       </div>
       <div class="ap-tab-panel" id="up-tab-crate" hidden>
         <div id="pf-filter-crate"></div>
@@ -398,13 +416,26 @@
     if (tabParam) showProfileTab(tabParam);
 
     // Tab controls (search, sort, genre filters) per tab
-    initTabControls(_picks, 'picks', 'picks', data.isSelf);
+    initTabControls(pastPicks, 'picks', 'picks', data.isSelf);
     initTabControls(_crate, 'crate', 'crate', data.isSelf);
     initTabControls(_later, 'later', 'later', data.isSelf);
 
     // Wire overlay cards (initial render)
     wireOverlayCards(document.getElementById('pf-grid-crate'),  'crate');
     wireOverlayCards(document.getElementById('pf-grid-later'), 'later');
+
+    // I'm listening (someone else's pick this week)
+    document.getElementById('up-listen-btn')?.addEventListener('click', async function() {
+      this.disabled = true;
+      try {
+        const r = await fetch('/listens/' + encodeURIComponent(weekPick.spotifyId), { method: 'POST' });
+        if (!r.ok) throw new Error();
+        if (!weekPick.iListened) { weekPick.iListened = true; weekPick.listenerCount += 1; }
+        this.classList.add('wk-btn--on');
+        this.textContent = '✓ Listening';
+        document.querySelector('.up-week-card .wk-listeners').innerHTML = profileListenersLine(weekPick, false);
+      } catch { this.disabled = false; showToast('Something went wrong.'); }
+    });
 
     // Follow button
     document.getElementById('up-follow-btn')?.addEventListener('click', async function() {

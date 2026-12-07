@@ -5630,3 +5630,90 @@ html { -webkit-tap-highlight-color: transparent; }
   /* Text links just dim briefly instead of flashing */
   .wk-album:active, .pw-item:active .pw-album, .wk-by a:active, .wk-listeners a:active { opacity: .6; }
 }
+
+/* ══ Community, Notifications, Profile: match the home page ═══ */
+.cp-heading, .page-title { font-size: 1.75rem; font-weight: 700; letter-spacing: -.4px; line-height: 1.2; }
+.page-title { margin-bottom: 1.25rem; }
+
+/* Community: Everyone / Following */
+.cp-scope { display: inline-flex; gap: .25rem; padding: .2rem; margin: .75rem 0 .5rem; border: 1px solid var(--border); border-radius: 999px; }
+.cp-scope-btn {
+  background: none; border: none; border-radius: 999px; padding: .4rem .95rem; min-height: 34px;
+  font: inherit; font-size: .8125rem; font-weight: 600; color: var(--muted); cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.cp-scope-btn--active { background: var(--text); color: var(--bg); }
+.cp-pick .cp-pick-by { margin: 0 0 .3rem; }
+.cp-pick .wk-album { margin-top: 0; }
+#cp-activity-feed > :last-child.wk-card { border-bottom: 1px solid var(--border); }
+#cp-activity-feed .cp-activity-item { padding: 1rem 0; border-top: 1px solid var(--border); }
+#cp-activity-feed .wk-actions .wk-btn { text-decoration: none; }
+
+/* Community: compact compose + one filter dropdown */
+.cp-compose--collapsed .cp-compose-input { min-height: 0; resize: none; }
+.cp-compose--collapsed .cp-compose-footer,
+.cp-compose--collapsed .form-status { display: none; }
+.cp-compose--collapsed { padding: .7rem 1rem; }
+.cp-filter-row { display: flex; align-items: center; gap: .6rem; margin: .25rem 0 1rem; }
+.cp-filter-label { font-size: .8125rem; color: var(--muted); }
+.cp-filter-select { flex: 0 1 auto; }
+
+/* Notifications: one list */
+.notif-row { display: flex; align-items: flex-start; gap: .85rem; padding: .95rem 0; }
+.notif-thumb {
+  flex: 0 0 auto; width: 44px; height: 44px; border-radius: var(--radius-sm);
+  background: var(--surface) center / cover no-repeat;
+}
+.notif-thumb--icon { display: flex; align-items: center; justify-content: center; font-size: 1rem; color: var(--muted); border: 1px solid var(--border); }
+.notif-text { flex: 1; min-width: 0; }
+.notif-row .notif-main { font-size: .9375rem; }
+.notif-row .notif-album { font-size: .8125rem; }
+.notif-row .notif-snippet { font-size: .8125rem; }
+.notif-row .notif-time { display: block; margin-top: .25rem; font-size: .75rem; }
+.notif-unread { flex: 0 0 auto; width: 8px; height: 8px; margin-top: .45rem; border-radius: 50%; background: var(--text); }
+.notif-empty { text-align: center; padding: 2.5rem 1rem; color: var(--muted); font-size: .9375rem; line-height: 1.5; }
+.notif-empty p { margin: 0 0 1.25rem; }
+.notif-empty .notif-empty-title { color: var(--text); font-weight: 700; font-size: 1.0625rem; margin-bottom: .35rem; }
+
+/* Profile */
+.up-week { margin: 1.5rem 0 1.75rem; }
+.up-week .wk-card { border-top: none; padding-top: .25rem; }
+.up-week-empty {
+  display: block; border: 1px dashed var(--border); border-radius: var(--radius); padding: 1rem;
+  color: var(--subtle); text-decoration: none; font-size: .9375rem;
+}
+.profile-card-week { font-size: .6875rem; color: var(--muted); margin: .1rem 0 0; letter-spacing: .02em; }
+.up-follow-btn--wide { padding: .55rem 1.25rem; font-size: .875rem; font-weight: 600; border-radius: 999px; }
+
+@media (max-width: 719px) {
+  /* Same top spacing and side margins as the home page */
+  .cp-main, .page-container:not(.page-container--album) { padding: 5rem 16px 5rem; }
+  .up-hero { padding-top: 0; }
+
+  .cp-pick .wk-cover { width: 72px; height: 72px; }
+
+  /* Profile: full-width Follow under the name, 3-across past picks */
+  .up-follow-btn--wide { width: 100%; min-height: 44px; }
+  .pf-grid-picks .profile-grid { grid-template-columns: repeat(3, 1fr); gap: .75rem .6rem; }
+  .pf-grid-picks .profile-card-title { font-size: .8125rem; }
+  .pf-grid-picks .profile-card-artist { font-size: .75rem; }
+  .pf-grid-picks .profile-card-note,
+  .pf-grid-picks .genre-tag { display: none; }
+}
+/* Community feed: earlier picks as compact rows */
+.cp-feed-divider { font-size: .75rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 1.75rem 0 .25rem; }
+.cp-pick-row { display: flex; gap: .8rem; align-items: center; padding: .65rem 0; text-decoration: none; color: var(--text); border-bottom: 1px solid var(--border); }
+.cp-pick-row-cover { flex: 0 0 auto; width: 48px; height: 48px; border-radius: var(--radius-sm); background: var(--surface) center / cover no-repeat; }
+.cp-pick-row-text { display: flex; flex-direction: column; min-width: 0; gap: .1rem; }
+.cp-pick-row-title { font-size: .9375rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-pick-row-meta, .cp-pick-row-note { font-size: .8125rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-pick-row-note { font-style: italic; color: var(--subtle); }
+:is(a):active .cp-pick-row-cover { transform: scale(.96); opacity: .85; }
+.cp-pick-row-cover { transition: transform .18s cubic-bezier(.2,.8,.2,1), opacity .18s ease; }
+/* Compose: no empty status line */
+.cp-compose .form-status:empty { display: none; }
+/* Tighter gap under the Feed / Discussion tabs */
+#cp-tab-feed, #cp-tab-discussion { margin-top: -1rem; }
+.cp-scope { margin-top: .25rem; }
+a.wk-btn { text-decoration: none; }
+.notif-empty a.btn { text-decoration: none; display: inline-block; }

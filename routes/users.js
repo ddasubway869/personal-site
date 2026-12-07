@@ -2,6 +2,7 @@
 const express     = require('express');
 const { getDb }   = require('../db');
 const requireAuth = require('../middleware/requireAuth');
+const { isoWeekKey } = require('../lib/scheduler');
 
 const router = express.Router();
 
@@ -79,7 +80,26 @@ router.get('/:username', requireAuth, async (req, res) => {
       ) : Promise.resolve([]),
     ]);
 
-    res.json({ username: user.username, isSupporter: !!user.is_supporter, createdAt: user.createdAt, bio: user.bio || null, lastfmUsername: user.lastfmUsername || null, picks, crate, listenLater, isSelf, isFollowing, followerCount, followingCount });
+    // This week's pick: who's listening, and whether the viewer is
+    const currentWeek = isoWeekKey();
+    const weekPick    = picks.find(p => p.weekKey === currentWeek);
+    if (weekPick) {
+      const rows = await db.all(
+        `SELECT l.user_id AS userId,
+                COALESCE(u.username, SUBSTR(u.email,1,INSTR(u.email,'@')-1)) AS username
+         FROM   listens l
+         JOIN   albums a ON a.id = l.album_id
+         JOIN   users  u ON u.id = l.user_id
+         WHERE  a.spotify_id = ? AND l.week_key = ? AND l.user_id != ?
+         ORDER  BY l.created_at DESC`,
+        weekPick.spotifyId, currentWeek, user.id
+      );
+      weekPick.listenerCount = rows.length;
+      weekPick.listeners     = rows.filter(r => r.userId !== req.session.userId).slice(0, 2).map(r => r.username);
+      weekPick.iListened     = rows.some(r => r.userId === req.session.userId);
+    }
+
+    res.json({ currentWeek, username: user.username, isSupporter: !!user.is_supporter, createdAt: user.createdAt, bio: user.bio || null, lastfmUsername: user.lastfmUsername || null, picks, crate, listenLater, isSelf, isFollowing, followerCount, followingCount });
   } catch (err) {
     console.error('User profile error:', err.message);
     res.status(500).json({ error: 'Server error.' });

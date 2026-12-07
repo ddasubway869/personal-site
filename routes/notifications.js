@@ -109,7 +109,24 @@ router.get('/', requireAuth, async (req, res) => {
       `@${myName}%`, userId
     );
 
-    res.json({ likes, mentions });
+    // ── Listens on my picks ────────────────────────────────
+    const listens = await db.all(
+      `SELECT COALESCE(u.username, SUBSTR(u.email,1,INSTR(u.email,'@')-1)) AS fromUsername,
+              a.spotify_id AS spotifyId,
+              a.title      AS albumTitle,
+              a.cover_url  AS coverUrl,
+              l.week_key   AS weekKey,
+              l.created_at AS createdAt
+       FROM   listens l
+       JOIN   recommendations r ON r.album_id = l.album_id AND r.week_key = l.week_key AND r.user_id = ?
+       JOIN   albums a          ON a.id = l.album_id
+       JOIN   users u           ON u.id = l.user_id
+       WHERE  l.user_id != ?
+       ORDER  BY l.created_at DESC LIMIT 50`,
+      userId, userId
+    );
+
+    res.json({ likes, mentions, listens });
   } catch (err) {
     console.error('GET /notifications', err);
     res.status(500).json({ error: 'Server error.' });
@@ -127,7 +144,7 @@ router.get('/count', requireAuth, async (req, res) => {
     const me     = await db.get('SELECT username, email FROM users WHERE id = ?', userId);
     const myName = me.username || me.email.split('@')[0];
 
-    const [likesRow, mentionsRow] = await Promise.all([
+    const [likesRow, mentionsRow, listensRow] = await Promise.all([
       db.get(
         `SELECT COUNT(*) AS n FROM (
            SELECT cl.created_at FROM comment_likes cl
@@ -157,9 +174,15 @@ router.get('/count', requireAuth, async (req, res) => {
          WHERE LOWER(r.body) LIKE LOWER(?) AND r.user_id != ? AND r.created_at > ?`,
         `@${myName}%`, userId, since
       ),
+      db.get(
+        `SELECT COUNT(*) AS n FROM listens l
+         JOIN recommendations r ON r.album_id = l.album_id AND r.week_key = l.week_key AND r.user_id = ?
+         WHERE l.user_id != ? AND l.created_at > ?`,
+        userId, userId, since
+      ),
     ]);
 
-    res.json({ count: (likesRow?.n ?? 0) + (mentionsRow?.n ?? 0) });
+    res.json({ count: (likesRow?.n ?? 0) + (mentionsRow?.n ?? 0) + (listensRow?.n ?? 0) });
   } catch (err) {
     console.error('GET /notifications/count', err);
     res.status(500).json({ error: 'Server error.' });

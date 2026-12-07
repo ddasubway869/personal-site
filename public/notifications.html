@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="apple-mobile-web-app-title" content="ARVL"/>
-  <link rel="stylesheet" href="/style.css?v=147"/>
+  <link rel="stylesheet" href="/style.css?v=148"/>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -64,23 +64,51 @@
     }
 
     const inner = `${mainText}${albumLine}${snippet}<span class="notif-time">${relativeTime(n.createdAt)}</span>`;
-    if (n.spotifyId) {
-      return `<a href="/album/${esc(n.spotifyId)}" class="notif-item notif-item--link">${inner}</a>`;
-    }
-    return `<div class="notif-item">${inner}</div>`;
+    return notifRow(n, inner, n.spotifyId ? `/album/${esc(n.spotifyId)}` : null);
   }
 
   function notifMentionHtml(n) {
-    return `
-      <div class="notif-item">
+    const inner = `
         <p class="notif-main"><strong>${esc(n.fromUsername)}</strong> mentioned you in a reply</p>
         <p class="notif-snippet">"${esc(n.body.length > 100 ? n.body.slice(0,100)+'…' : n.body)}"</p>
-        ${n.postSnippet ? `<p class="notif-album">↳ ${esc(n.postSnippet.slice(0,60))}${n.postSnippet.length>60?'…':''}</p>` : ''}
-        <div class="notif-item-footer">
-          <span class="notif-time">${relativeTime(n.createdAt)}</span>
-          ${n.postId ? `<a href="/community?post=${n.postId}${n.replyId ? `&reply=${n.replyId}` : ''}" class="notif-open-btn">Open →</a>` : ''}
-        </div>
-      </div>`;
+        ${n.postSnippet ? `<p class="notif-album">↳ ${esc(n.postSnippet.slice(0,60))}${n.postSnippet.length>=60?'…':''}</p>` : ''}
+        <span class="notif-time">${relativeTime(n.createdAt)}</span>`;
+    return notifRow(n, inner, n.postId ? `/community?post=${n.postId}${n.replyId ? `&reply=${n.replyId}` : ''}` : null);
+  }
+
+  // People listening to my picks, grouped per album and week
+  function groupListens(listens) {
+    const map = new Map();
+    for (const n of listens) {
+      const key = `${n.spotifyId}::${n.weekKey}`;
+      if (!map.has(key)) map.set(key, { ...n, kind: 'listen', listeners: [n.fromUsername] });
+      else map.get(key).listeners.push(n.fromUsername);
+    }
+    return [...map.values()];
+  }
+
+  function notifListenHtml(n) {
+    const names = n.listeners;
+    const who = names.length === 1 ? `<strong>${esc(names[0])}</strong> is`
+              : names.length === 2 ? `<strong>${esc(names[0])}</strong> and <strong>${esc(names[1])}</strong> are`
+              : `<strong>${esc(names[0])}</strong> and ${names.length - 1} others are`;
+    const inner = `
+        <p class="notif-main">${who} listening to your pick</p>
+        <p class="notif-album">${esc(n.albumTitle)}</p>
+        <span class="notif-time">${relativeTime(n.createdAt)}</span>`;
+    return notifRow(n, inner, `/album/${esc(n.spotifyId)}`);
+  }
+
+  // One row layout for every kind: cover (or icon), text, unread dot
+  let _seenBefore = 0;
+  function notifRow(n, inner, href) {
+    const unread = n.createdAt > _seenBefore;
+    const thumb  = n.coverUrl
+      ? `<span class="notif-thumb" style="background-image:url('${esc(n.coverUrl)}')"></span>`
+      : `<span class="notif-thumb notif-thumb--icon" aria-hidden="true">${n.kind === 'mention' ? '@' : '♥'}</span>`;
+    const body = `${thumb}<span class="notif-text">${inner}</span>${unread ? '<span class="notif-unread" aria-label="New"></span>' : ''}`;
+    const cls  = `notif-item notif-row${unread ? ' notif-row--unread' : ''}${href ? ' notif-item--link' : ''}`;
+    return href ? `<a href="${href}" class="${cls}">${body}</a>` : `<div class="${cls}">${body}</div>`;
   }
 
   (async () => {
@@ -91,36 +119,32 @@
       return;
     }
 
-    // Mark as seen — clears the notification dot
+    // Remember what was already seen (for the unread dots), then mark all as seen
     const uname = me.username || me.email.split('@')[0];
-    localStorage.setItem(`notif_seen_${uname}`, Math.floor(Date.now() / 1000));
+    try { _seenBefore = parseInt(localStorage.getItem(`notif_seen_${uname}`), 10) || 0; } catch {}
+    try { localStorage.setItem(`notif_seen_${uname}`, Math.floor(Date.now() / 1000)); } catch {}
 
     const main = document.getElementById('page-main');
     main.innerHTML = `
       <h1 class="page-title">Notifications</h1>
-      <div class="ap-tabs" style="margin-bottom:1.5rem">
-        <button class="ap-tab-btn ap-tab-btn--active" data-tab="mentions">Mentions</button>
-        <button class="ap-tab-btn" data-tab="likes">Likes</button>
-      </div>
-      <div id="notif-tab-mentions"><p class="ap-loading">Loading…</p></div>
-      <div id="notif-tab-likes" hidden><p class="ap-loading">Loading…</p></div>`;
-
-    document.querySelectorAll('.ap-tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.ap-tab-btn').forEach(b => b.classList.toggle('ap-tab-btn--active', b === btn));
-        document.getElementById('notif-tab-mentions').hidden = btn.dataset.tab !== 'mentions';
-        document.getElementById('notif-tab-likes').hidden    = btn.dataset.tab !== 'likes';
-      });
-    });
+      <div id="notif-list"><p class="ap-loading">Loading…</p></div>`;
 
     try {
       const r = await fetch('/notifications', { headers: { 'Accept': 'application/json' } });
       const d = await r.json();
-      const likesEl    = document.getElementById('notif-tab-likes');
-      const mentionsEl = document.getElementById('notif-tab-mentions');
-      const grouped    = groupLikes(d.likes || []);
-      likesEl.innerHTML    = grouped.length          ? grouped.map(notifLikeHtml).join('')        : '<p class="cp-empty">No likes yet.</p>';
-      mentionsEl.innerHTML = (d.mentions||[]).length ? d.mentions.map(notifMentionHtml).join('') : '<p class="cp-empty">No mentions yet.</p>';
+      const likesEl = document.getElementById('notif-list');
+      const all = [
+        ...groupListens(d.listens || []).map(n => ({ ...n, html: notifListenHtml })),
+        ...groupLikes(d.likes || []).map(n => ({ ...n, kind: 'like', html: notifLikeHtml })),
+        ...(d.mentions || []).map(n => ({ ...n, kind: 'mention', html: notifMentionHtml })),
+      ].sort((a, b) => b.createdAt - a.createdAt);
+      likesEl.innerHTML = all.length
+        ? all.map(n => n.html(n)).join('')
+        : `<div class="notif-empty">
+             <p class="notif-empty-title">Nothing yet</p>
+             <p>When someone listens to your pick, likes something you wrote, or mentions you, it shows up here.</p>
+             <a class="btn btn-solid" href="/">See this week’s picks</a>
+           </div>`;
 
       // Wire "X others" popover buttons
       let _likersPop = null;
@@ -141,7 +165,7 @@
         });
       });
     } catch {
-      document.getElementById('notif-tab-likes').innerHTML = '<p class="cp-empty">Failed to load.</p>';
+      document.getElementById('notif-list').innerHTML = '<p class="cp-empty">Failed to load.</p>';
     }
   })();
   </script>
