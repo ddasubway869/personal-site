@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="apple-mobile-web-app-title" content="ARVL"/>
   <script>if(sessionStorage.getItem('arvl_intro_done'))document.documentElement.classList.add('skip-intro');</script>
-  <link rel="stylesheet" href="style.css?v=137" />
+  <link rel="stylesheet" href="style.css?v=140" />
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -26,12 +26,27 @@
   <header id="site-header"></header>
 
   <!-- ── Main ───────────────────────────────────────────── -->
-  <main class="main">
+  <main class="main home-v2">
+
+    <!-- This week's picks -->
+    <section class="wk-section" id="wk-section">
+      <p class="wk-eyebrow" id="wk-eyebrow">This week</p>
+      <h1 class="wk-heading">This week's picks</h1>
+      <p class="wk-sub" id="wk-sub">&nbsp;</p>
+      <div class="wk-list" id="wk-list"><p class="wk-empty">Loading…</p></div>
+      <p class="wk-gate" id="wk-gate" hidden><button class="link-btn" id="wk-gate-login">Log in</button> to see who picked what, and why.</p>
+    </section>
+
+    <!-- Your pick -->
+    <section class="yp-section" id="yp-section" hidden>
+      <h2 class="yp-title">Your pick</h2>
+      <div id="yp-inner"></div>
+    </section>
 
     <!-- Search -->
     <section class="search-section">
-      <h1 class="search-heading">What are you listening to this week?</h1>
-      <p class="search-sub">Each week, every member puts forward one album. The most loved rise to the top.</p>
+      <h2 class="search-heading" id="search-heading">Add your pick for this week</h2>
+      <p class="search-sub" id="search-sub">One album a week. What's been on repeat?</p>
       <div class="search-wrap">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="11" cy="11" r="8"/>
@@ -52,8 +67,14 @@
       </div>
     </section>
 
-    <!-- Picks page (full-viewport, fades in on scroll) -->
-    <div class="picks-page" id="picks-page">
+    <!-- Previous weeks -->
+    <section class="pw-section" id="pw-section" hidden>
+      <h2 class="pw-title">Previous weeks</h2>
+      <div id="pw-list"></div>
+    </section>
+
+    <!-- Old layout (hidden in the redesign; kept so existing scripts still find their elements) -->
+    <div class="picks-page" id="picks-page" hidden>
 
       <!-- Stats bar (logged-in users only, mobile) -->
       <div class="home-stats-bar" id="home-stats-bar" hidden>
@@ -76,7 +97,7 @@
       <!-- My pick (shown when logged in) -->
       <section class="my-pick-section" id="my-pick-section" hidden>
         <div class="section-hd">
-          <h2 class="section-title">Your vote this week</h2>
+          <h2 class="section-title">Your pick this week</h2>
         </div>
         <div id="my-pick-inner"></div>
       </section>
@@ -94,7 +115,7 @@
     </div>
 
     <!-- Recent member picks (fades in on scroll) -->
-    <div class="recent-page" id="recent-page" style="opacity:0;transform:translateY(28px);transition:opacity .75s ease,transform .75s ease;">
+    <div class="recent-page" id="recent-page" hidden style="opacity:0;transform:translateY(28px);transition:opacity .75s ease,transform .75s ease;">
       <section class="recent-section">
         <div class="section-hd">
           <h2 class="section-title">Also recommended this week</h2>
@@ -765,9 +786,8 @@
         loadMyPick();
         loadMyLists();
         checkSpotifyStatus();
-        loadStats();
-        loadLeaderboard();
-        loadRecentPicks();
+        loadWeek();
+        loadPastWeeks();
         if (sessionStorage.getItem('freshVerify')) {
           sessionStorage.removeItem('freshVerify');
           document.getElementById('welcome-eyebrow').textContent = "You're in.";
@@ -1065,7 +1085,7 @@
         myPickNote = note ?? null;
         renderMyPick(album);
         rerenderPickButtons();
-        loadLeaderboard();
+        loadWeek();
         showToast(`Picked "${esc(album.title)}"!<span class="toast-sub">Resets in ${timeUntilReset()}</span>`);
       } catch {
         showToast('Error saving pick.', 'err');
@@ -1592,12 +1612,10 @@
         loadMyPick();
         loadMyLists();
         checkSpotifyStatus();
-        loadStats();
       }
 
-      loadLeaderboard();
-      loadRecentPicks();
-      loadCarousel();
+      loadWeek();
+      loadPastWeeks();
 
       // Handle ?q= from header search on other pages
       const _qParam = new URLSearchParams(location.search).get('q');
@@ -1654,6 +1672,137 @@
         wrap.hidden = false;
       } catch {}
     }
+
+    // ── This week (redesign) ────────────────────────────────
+    function listenersLine(p) {
+      const others = p.listenerCount - (p.iListened ? 1 : 0);
+      const names  = p.listeners.map(u => `<a href="/u/${encodeURIComponent(u)}">${esc(u)}</a>`);
+      const extra  = others - names.length;
+      if (p.iListened) {
+        if (others <= 0) return "You're listening";
+        return `You and ${others} other${others === 1 ? '' : 's'} are listening`;
+      }
+      if (others <= 0) return '';
+      if (others === 1) return `${names[0]} is listening`;
+      if (others === 2 && names.length === 2) return `${names[0]} and ${names[1]} are listening`;
+      return `${names[0]} and ${others - 1} others are listening`;
+    }
+
+    function weekCardHtml(p, members, current) {
+      const bg   = p.coverUrl ? `style="background-image:url('${esc(p.coverUrl)}')"` : '';
+      const href = '/album/' + encodeURIComponent(p.spotifyId);
+      const listenBtn = members && current && !p.isMine
+        ? `<button class="wk-btn wk-btn--listen${p.iListened ? ' wk-btn--on' : ''}" data-act="listen"${p.iListened ? ' disabled' : ''}>
+             ${p.iListened ? '✓ Listening' : "🎧 I'm listening"}</button>`
+        : '';
+      return `
+        <article class="wk-card${p.isMine ? ' wk-card--mine' : ''}" data-id="${esc(p.spotifyId)}">
+          <a class="wk-cover" href="${href}" ${bg} aria-label="Open ${esc(p.title)}"></a>
+          <div class="wk-body">
+            <a class="wk-album" href="${href}">${esc(p.title)}</a>
+            <p class="wk-artist">${esc(p.artist)}</p>
+            ${members ? `<p class="wk-by">${p.isMine ? 'Your pick' : `Picked by <a href="/u/${encodeURIComponent(p.username)}">@${esc(p.username)}</a>`}</p>` : ''}
+            ${members && p.note ? `<p class="wk-note">“${esc(p.note)}”</p>` : ''}
+            <div class="wk-actions">
+              <button class="wk-btn" data-act="play">▶ Listen</button>
+              ${listenBtn}
+            </div>
+            ${members ? `<p class="wk-listeners">${listenersLine(p)}</p>` : ''}
+          </div>
+        </article>`;
+    }
+
+    function wireWeekCards(root, picks) {
+      root.querySelectorAll('.wk-card').forEach(card => {
+        const p = picks.find(x => x.spotifyId === card.dataset.id);
+        if (!p) return;
+        card.querySelector('[data-act="play"]').addEventListener('click', e => {
+          e.stopPropagation();
+          openStreamPop(e.currentTarget, p.title, p.artist, p.spotifyId);
+        });
+        card.querySelector('[data-act="listen"]')?.addEventListener('click', async e => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          try {
+            const r = await fetch('/listens/' + encodeURIComponent(p.spotifyId), { method: 'POST' });
+            if (!r.ok) throw new Error();
+            if (!p.iListened) { p.iListened = true; p.listenerCount += 1; }
+            btn.classList.add('wk-btn--on');
+            btn.textContent = '✓ Listening';
+            card.querySelector('.wk-listeners').innerHTML = listenersLine(p);
+          } catch {
+            btn.disabled = false;
+            showToast('Something went wrong.', 'err');
+          }
+        });
+      });
+    }
+
+    async function loadWeek() {
+      const list = document.getElementById('wk-list');
+      try {
+        const r = await fetch('/recommendations/week');
+        const d = await r.json();
+        const n = d.picks.length;
+        document.getElementById('wk-eyebrow').textContent = weekDisplay(d.weekKey);
+        document.getElementById('wk-sub').textContent = n === 0
+          ? 'No picks yet this week.'
+          : `${n} pick${n === 1 ? '' : 's'} so far. New ones show up here as people add them.`;
+        list.innerHTML = n === 0
+          ? `<p class="wk-empty">Nothing here yet. Be the first to pick something this week.</p>`
+          : d.picks.map(p => weekCardHtml(p, d.members, true)).join('');
+        wireWeekCards(list, d.picks);
+        document.getElementById('wk-gate').hidden = d.members || n === 0;
+
+        // Your pick + search heading
+        const mine = d.picks.find(p => p.isMine);
+        const yp   = document.getElementById('yp-section');
+        yp.hidden  = !d.members;
+        if (d.members) {
+          document.getElementById('yp-inner').innerHTML = mine
+            ? `<div class="yp-card">
+                 <a class="yp-cover" href="/album/${encodeURIComponent(mine.spotifyId)}" ${mine.coverUrl ? `style="background-image:url('${esc(mine.coverUrl)}')"` : ''}></a>
+                 <div><a class="wk-album" href="/album/${encodeURIComponent(mine.spotifyId)}">${esc(mine.title)}</a>
+                   <p class="wk-artist">${esc(mine.artist)}</p>
+                   <p class="wk-listeners">${mine.listenerCount
+                     ? `${mine.listenerCount} ${mine.listenerCount === 1 ? 'person is' : 'people are'} listening to your pick`
+                     : 'Nobody has listened yet. It goes out in Friday’s email.'}</p></div>
+               </div>`
+            : `<p class="yp-empty">You haven't picked yet this week. ${matchMedia('(max-width: 767px)').matches ? 'Tap + to add one.' : 'Search below to add one.'}</p>`;
+          document.getElementById('search-heading').textContent = mine ? 'Find an album' : 'Add your pick for this week';
+          document.getElementById('search-sub').textContent     = mine ? 'Search to explore, save to your collection, or listen later.' : "One album a week. What's been on repeat?";
+        } else {
+          document.getElementById('search-heading').textContent = 'What are you listening to this week?';
+          document.getElementById('search-sub').textContent     = 'Every week, members each share one album and why.';
+        }
+      } catch {
+        list.innerHTML = `<p class="wk-empty">Couldn't load this week's picks.</p>`;
+      }
+    }
+
+    async function loadPastWeeks() {
+      try {
+        const r = await fetch('/recommendations/weeks?limit=6');
+        const d = await r.json();
+        if (!d.weeks.length) return;
+        document.getElementById('pw-list').innerHTML = d.weeks.map(w => `
+          <div class="pw-week">
+            <p class="pw-label">${esc(weekDisplay(w.weekKey))} <span>· ${w.count} pick${w.count === 1 ? '' : 's'}</span></p>
+            <div class="pw-row">
+              ${w.picks.map(p => `
+                <a class="pw-item" href="/album/${encodeURIComponent(p.spotifyId)}">
+                  <span class="pw-cover" ${p.coverUrl ? `style="background-image:url('${esc(p.coverUrl)}')"` : ''}></span>
+                  <span class="pw-album">${esc(p.title)}</span>
+                  <span class="pw-artist">${esc(p.artist)}</span>
+                  ${p.username ? `<span class="pw-by">@${esc(p.username)}</span>` : ''}
+                </a>`).join('')}
+            </div>
+          </div>`).join('');
+        document.getElementById('pw-section').hidden = false;
+      } catch {}
+    }
+
+    document.getElementById('wk-gate-login').addEventListener('click', () => openModal('modal-login'));
 
     // ── Recent member picks ─────────────────────────────────
     let _allRecentPicks = [];
@@ -1878,8 +2027,8 @@
       }
     }
 
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    handleScroll(); // run once on load to set correct initial state
+    // Magazine scroll effect retired in the redesign (sections are now a normal page flow).
+    // (initial handleScroll() call removed with the magazine scroll effect)
   </script>
 
   <footer class="site-footer">
