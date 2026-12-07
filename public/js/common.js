@@ -108,7 +108,6 @@ async function initHeader({ active = null } = {}) {
         ${user ? `<nav class="header-nav">
           <a href="/?pick=1" class="nav-link nav-link--pick" id="hdr-pick">+ Pick</a>
           <a href="/community" class="nav-link${cls('community')}">Community</a>
-          <a href="/archive" class="nav-link${cls('archive')}">Archive</a>
           ${user.isAdmin ? `<a href="/admin/dashboard" class="nav-link${cls('admin')}">Admin</a>` : ''}
         </nav>` : ''}
         ${user ? `
