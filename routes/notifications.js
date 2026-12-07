@@ -25,8 +25,7 @@ async function discussionActivity(db, userId, myName, since = 0, limit = 50) {
      ORDER  BY r.created_at DESC LIMIT 200`,
     userId, userId, userId, since, userId, userId, '@' + myName
   );
-  const esc = myName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const mentionRe = new RegExp(`(^|[^\\w@])@${esc}(?![\\w])`, 'i');
+  const mentionRe = mentionRegex(myName);
   const out = [];
   for (const r of rows) {
     const mentioned = mentionRe.test(r.body);
@@ -37,6 +36,66 @@ async function discussionActivity(db, userId, myName, since = 0, limit = 50) {
     if (out.length >= limit) break;
   }
   return out;
+}
+
+// Album comment activity that concerns me: replies to my comment, replies
+// answering my reply, and @mentions in album comments or replies.
+async function albumActivity(db, userId, myName, since = 0, limit = 50) {
+  const name = `COALESCE(u.username, SUBSTR(u.email,1,INSTR(u.email,'@')-1))`;
+  const [replies, comments] = await Promise.all([
+    db.all(
+      `SELECT ${name} AS fromUsername, r.id AS replyId, c.id AS commentId, r.body,
+              SUBSTR(c.body, 1, 60) AS postSnippet, r.created_at AS createdAt,
+              a.spotify_id AS spotifyId, a.title AS albumTitle, a.cover_url AS coverUrl,
+              (c.user_id = ?) AS onMine, (t.user_id = ?) AS toMe
+       FROM   comment_replies r
+       JOIN   users u    ON u.id = r.user_id
+       JOIN   comments c ON c.id = r.comment_id
+       JOIN   albums a   ON a.id = c.album_id
+       LEFT   JOIN comment_replies t ON t.id = r.in_reply_to
+       WHERE  r.user_id != ? AND r.created_at > ?
+         AND  (c.user_id = ? OR t.user_id = ? OR INSTR(LOWER(r.body), LOWER(?)) > 0)
+       ORDER  BY r.created_at DESC LIMIT 200`,
+      userId, userId, userId, since, userId, userId, '@' + myName
+    ),
+    db.all(
+      `SELECT ${name} AS fromUsername, NULL AS replyId, c.id AS commentId, c.body,
+              NULL AS postSnippet, c.created_at AS createdAt,
+              a.spotify_id AS spotifyId, a.title AS albumTitle, a.cover_url AS coverUrl,
+              0 AS onMine, 0 AS toMe
+       FROM   comments c
+       JOIN   users u  ON u.id = c.user_id
+       JOIN   albums a ON a.id = c.album_id
+       WHERE  c.user_id != ? AND c.created_at > ? AND INSTR(LOWER(c.body), LOWER(?)) > 0
+       ORDER  BY c.created_at DESC LIMIT 200`,
+      userId, since, '@' + myName
+    ),
+  ]);
+  const mentionRe = mentionRegex(myName);
+  const out = [];
+  for (const r of [...replies, ...comments].sort((a, b) => b.createdAt - a.createdAt)) {
+    const reason = r.toMe ? 'reply' : r.onMine ? 'comment_reply' : mentionRe.test(r.body) ? 'mention' : null;
+    if (!reason) continue;
+    out.push({ fromUsername: r.fromUsername, replyId: r.replyId, commentId: r.commentId, body: r.body,
+               postSnippet: r.postSnippet, spotifyId: r.spotifyId, albumTitle: r.albumTitle,
+               coverUrl: r.coverUrl, createdAt: r.createdAt, reason });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function mentionRegex(myName) {
+  const esc = myName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^\\w@])@${esc}(?![\\w])`, 'i');
+}
+
+// Discussion and album activity together, newest first
+async function replyActivity(db, userId, myName, since = 0, limit = 50) {
+  const [a, b] = await Promise.all([
+    discussionActivity(db, userId, myName, since, limit),
+    albumActivity(db, userId, myName, since, limit),
+  ]);
+  return [...a, ...b].sort((x, y) => y.createdAt - x.createdAt).slice(0, limit);
 }
 
 // ── GET /notifications ────────────────────────────────────
@@ -128,7 +187,7 @@ router.get('/', requireAuth, async (req, res) => {
       .slice(0, 50);
 
     // ── Replies and mentions in Discussion ────────────────
-    const mentions = await discussionActivity(db, userId, myName);
+    const mentions = await replyActivity(db, userId, myName);
 
     // ── Listens on my picks ────────────────────────────────
     const listens = await db.all(
@@ -190,7 +249,7 @@ router.get('/count', requireAuth, async (req, res) => {
         userId, userId, since,
         userId, userId, since
       ),
-      discussionActivity(db, userId, myName, since, 200).then(rows => ({ n: rows.length })),
+      replyActivity(db, userId, myName, since, 400).then(rows => ({ n: rows.length })),
       db.get(
         `SELECT COUNT(*) AS n FROM listens l
          JOIN recommendations r ON r.album_id = l.album_id AND r.week_key = l.week_key AND r.user_id = ?

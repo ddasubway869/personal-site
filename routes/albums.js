@@ -198,6 +198,55 @@ router.get('/also-by', async (req, res) => {
 // Returns album metadata + tracks. Serves from DB cache when available so the
 // panel still works even when Spotify is rate-limited.
 // Also handles dz_ prefixed IDs (Deezer fallback) when Spotify is unavailable.
+// ── This week's picks of this album, listeners, and my own pick ─────────
+// Picks match on the Spotify ID or any dz_* alias with the same title+artist.
+async function weekInfo(db, spotifyId, title, artist, userId) {
+  const weekKey = isoWeekKey();
+  const match   = `(a.spotify_id = ? OR (LOWER(a.title) = LOWER(?) AND LOWER(a.artist) = LOWER(?)))`;
+  const [picks, listens, mine] = await Promise.all([
+    db.all(
+      `SELECT r.user_id AS userId,
+              COALESCE(u.username, SUBSTR(u.email,1,INSTR(u.email,'@')-1)) AS username,
+              r.note
+       FROM   recommendations r
+       JOIN   users u  ON u.id = r.user_id
+       JOIN   albums a ON a.id = r.album_id
+       WHERE  r.week_key = ? AND ${match}
+       ORDER  BY r.created_at ASC`,
+      weekKey, spotifyId, title, artist
+    ),
+    db.all(
+      `SELECT l.user_id AS userId,
+              COALESCE(u.username, SUBSTR(u.email,1,INSTR(u.email,'@')-1)) AS username
+       FROM   listens l
+       JOIN   users u  ON u.id = l.user_id
+       JOIN   albums a ON a.id = l.album_id
+       WHERE  l.week_key = ? AND ${match}
+       ORDER  BY l.created_at DESC`,
+      weekKey, spotifyId, title, artist
+    ),
+    userId ? db.get(
+      `SELECT a.spotify_id AS spotifyId, a.title, a.artist, r.note
+       FROM   recommendations r JOIN albums a ON a.id = r.album_id
+       WHERE  r.user_id = ? AND r.week_key = ?`,
+      userId, weekKey
+    ) : null,
+  ]);
+  const pickerIds = new Set(picks.map(p => p.userId));
+  // Pickers don't count as listeners of their own pick
+  const listeners = listens.filter(l => !pickerIds.has(l.userId));
+  return {
+    weekKey,
+    weekPicks:     picks.map(p => ({ username: p.username, note: p.note, isMine: p.userId === userId })),
+    listenerCount: listeners.length,
+    listeners:     listeners.filter(l => l.userId !== userId).slice(0, 2).map(l => l.username),
+    iListened:     !!userId && listeners.some(l => l.userId === userId),
+    myPick:        mine ? { ...mine, isThis: mine.spotifyId === spotifyId ||
+                     (String(mine.title).toLowerCase() === String(title).toLowerCase() &&
+                      String(mine.artist).toLowerCase() === String(artist).toLowerCase()) } : null,
+  };
+}
+
 router.get('/:spotifyId', async (req, res) => {
   const { spotifyId } = req.params;
 
@@ -317,6 +366,7 @@ router.get('/:spotifyId', async (req, res) => {
         totalSaveCount:    totalSaveRow?.n ?? 0,
         totalListenLaterCount: totalListenLaterRow?.n ?? 0,
         _deezer:           true,
+        ...(await weekInfo(db, spotifyId, albumData.title, albumData.artist, userId)),
       });
     } catch (err) {
       console.error('Deezer album fetch error:', err.message);
@@ -503,6 +553,7 @@ router.get('/:spotifyId', async (req, res) => {
       totalSaveCount:    totalSaveRow?.n ?? 0,
       totalListenLaterCount: totalListenLaterRow?.n ?? 0,
       _cached:           fromCache,
+      ...(await weekInfo(db, spotifyId, albumData.title, albumData.artist, userId)),
     });
   } catch (err) {
     console.error('Album fetch error:', err.message);
@@ -546,7 +597,8 @@ router.get('/:spotifyId/previews', async (req, res) => {
 });
 
 // ── GET /albums/:spotifyId/comments ──────────────────────
-// Returns all comments for an album, newest first.
+// All comments for an album, newest first, each with its replies (oldest first).
+const USERNAME_SQL = `COALESCE(u.username, SUBSTR(u.email, 1, INSTR(u.email, '@') - 1))`;
 router.get('/:spotifyId/comments', async (req, res) => {
   const { spotifyId } = req.params;
 
@@ -556,30 +608,46 @@ router.get('/:spotifyId/comments', async (req, res) => {
     const rows   = await db.all(
       `SELECT c.id,
               c.body,
-              c.created_at                                                          AS createdAt,
-              COALESCE(u.username, SUBSTR(u.email, 1, INSTR(u.email, '@') - 1))    AS username,
-              u.is_supporter                                                         AS isSupporter,
-              (SELECT COUNT(*) FROM comment_replies r WHERE r.comment_id = c.id)   AS replyCount,
-              (SELECT COUNT(*) FROM comment_likes  l WHERE l.comment_id = c.id)    AS likeCount
+              c.created_at  AS createdAt,
+              c.edited_at   AS editedAt,
+              c.user_id     AS userId,
+              ${USERNAME_SQL} AS username,
+              u.is_supporter AS isSupporter,
+              (SELECT COUNT(*) FROM comment_likes  l WHERE l.comment_id = c.id)   AS likeCount,
+              (SELECT COUNT(*) FROM comment_likes  l WHERE l.comment_id = c.id AND l.user_id = ?) AS isLiked
        FROM   comments c
        JOIN   users  u ON u.id = c.user_id
        JOIN   albums a ON a.id = c.album_id
        WHERE  a.spotify_id = ?
-       ORDER  BY c.created_at DESC`,
-      spotifyId
+       ORDER  BY c.created_at DESC, c.id DESC`,
+      userId ?? 0, spotifyId
     );
-    if (userId && rows.length) {
-      const ids     = rows.map(r => r.id);
-      const liked   = await db.all(
-        `SELECT comment_id FROM comment_likes WHERE user_id = ? AND comment_id IN (${ids.map(() => '?').join(',')})`,
-        userId, ...ids
-      );
-      const likedSet = new Set(liked.map(l => l.comment_id));
-      rows.forEach(r => { r.isLiked = likedSet.has(r.id); });
-    } else {
-      rows.forEach(r => { r.isLiked = false; });
+    const replies = rows.length ? await db.all(
+      `SELECT r.id, r.comment_id AS commentId, r.body,
+              r.created_at AS createdAt, r.edited_at AS editedAt, r.user_id AS userId,
+              ${USERNAME_SQL} AS username,
+              u.is_supporter AS isSupporter,
+              COALESCE(${USERNAME_SQL.replace(/u\./g, 'tu.')}, NULL) AS replyToUsername
+       FROM   comment_replies r
+       JOIN   users u ON u.id = r.user_id
+       LEFT   JOIN comment_replies t ON t.id = r.in_reply_to
+       LEFT   JOIN users tu ON tu.id = t.user_id
+       WHERE  r.comment_id IN (${rows.map(() => '?').join(',')})
+       ORDER  BY r.created_at ASC, r.id ASC`,
+      ...rows.map(r => r.id)
+    ) : [];
+    const byComment = new Map(rows.map(r => [r.id, []]));
+    for (const r of replies) {
+      byComment.get(r.commentId)?.push({ ...r, isMine: r.userId === userId, userId: undefined });
     }
-    res.json({ comments: rows });
+    const comments = rows.map(r => ({
+      ...r,
+      isLiked: !!r.isLiked,
+      isMine:  r.userId === userId,
+      userId:  undefined,
+      replies: byComment.get(r.id),
+    }));
+    res.json({ comments, isAdmin: !!req.session?.isAdmin });
   } catch (err) {
     console.error('Comments fetch error:', err.message);
     res.status(500).json({ error: 'Failed to load comments.' });
@@ -643,6 +711,8 @@ router.post('/:spotifyId/comments', requireAuth, async (req, res) => {
     );
     saved.likeCount = 0;
     saved.isLiked   = false;
+    saved.isMine    = true;
+    saved.replies   = [];
 
     res.json({ ok: true, comment: saved });
   } catch (err) {
@@ -670,6 +740,7 @@ router.get('/:spotifyId/comments/:commentId/replies', async (req, res) => {
 });
 
 // ── POST /albums/:spotifyId/comments/:commentId/reply ─────
+// Body: { body, inReplyTo? } — inReplyTo is a reply in the same comment thread.
 router.post('/:spotifyId/comments/:commentId/reply', requireAuth, async (req, res) => {
   const body = (req.body.body || '').trim();
   if (!body)              return res.status(400).json({ error: 'Reply body is required.' });
@@ -680,24 +751,69 @@ router.post('/:spotifyId/comments/:commentId/reply', requireAuth, async (req, re
     const db      = await getDb();
     const comment = await db.get('SELECT id FROM comments WHERE id = ?', req.params.commentId);
     if (!comment) return res.status(404).json({ error: 'Comment not found.' });
-    const r    = await db.run(
-      'INSERT INTO comment_replies (user_id, comment_id, body) VALUES (?, ?, ?)',
-      req.session.userId, comment.id, body
+    let target = null;
+    if (req.body.inReplyTo) {
+      target = await db.get(
+        `SELECT r.id, ${USERNAME_SQL} AS username FROM comment_replies r JOIN users u ON u.id = r.user_id
+         WHERE r.id = ? AND r.comment_id = ?`,
+        req.body.inReplyTo, comment.id
+      );
+      if (!target) return res.status(400).json({ error: 'That reply no longer exists.' });
+    }
+    const r = await db.run(
+      'INSERT INTO comment_replies (user_id, comment_id, body, in_reply_to) VALUES (?, ?, ?, ?)',
+      req.session.userId, comment.id, body, target?.id ?? null
     );
-    const user = await db.get('SELECT username, email FROM users WHERE id = ?', req.session.userId);
-    res.json({
-      reply: {
-        id:        r.lastID,
-        body,
-        createdAt: Math.floor(Date.now() / 1000),
-        username:  user.username || user.email.split('@')[0],
-      },
-    });
+    const reply = await db.get(
+      `SELECT r.id, r.comment_id AS commentId, r.body, r.created_at AS createdAt, r.edited_at AS editedAt,
+              ${USERNAME_SQL} AS username, u.is_supporter AS isSupporter
+       FROM comment_replies r JOIN users u ON u.id = r.user_id WHERE r.id = ?`,
+      r.lastID
+    );
+    res.json({ reply: { ...reply, isMine: true, replyToUsername: target?.username ?? null } });
   } catch (err) {
     console.error('Comment reply post error:', err.message);
     res.status(500).json({ error: 'Failed to post reply.' });
   }
 });
+
+// ── Edit / delete your own album comments and replies ──────
+async function editAlbumText(req, res, table) {
+  try {
+    const body = (req.body.body || '').trim();
+    if (!body)              return res.status(400).json({ error: 'Text is required.' });
+    if (body.length > 1000) return res.status(400).json({ error: 'Max 1000 characters.' });
+    const check = checkContent(body);
+    if (check.flagged) return res.status(400).json({ error: check.message });
+    const db  = await getDb();
+    const row = await db.get(`SELECT id, user_id FROM ${table} WHERE id = ?`, req.params.id);
+    if (!row) return res.status(404).json({ error: 'Not found.' });
+    if (row.user_id !== req.session.userId) return res.status(403).json({ error: 'You can only edit your own.' });
+    const editedAt = Math.floor(Date.now() / 1000);
+    await db.run(`UPDATE ${table} SET body = ?, edited_at = ? WHERE id = ?`, body, editedAt, row.id);
+    res.json({ body, editedAt });
+  } catch (err) {
+    console.error(`PATCH ${table}`, err);
+    res.status(500).json({ error: 'Server error.' });
+  }
+}
+async function deleteAlbumText(req, res, table) {
+  try {
+    const db  = await getDb();
+    const row = await db.get(`SELECT id, user_id FROM ${table} WHERE id = ?`, req.params.id);
+    if (!row) return res.status(404).json({ error: 'Not found.' });
+    if (row.user_id !== req.session.userId && !req.session.isAdmin) return res.status(403).json({ error: 'Forbidden.' });
+    await db.run(`DELETE FROM ${table} WHERE id = ?`, row.id);
+    res.json({ deleted: true });
+  } catch (err) {
+    console.error(`DELETE ${table}`, err);
+    res.status(500).json({ error: 'Server error.' });
+  }
+}
+router.patch('/comments/:id(\\d+)',  requireAuth, (req, res) => editAlbumText(req, res, 'comments'));
+router.patch('/replies/:id(\\d+)',   requireAuth, (req, res) => editAlbumText(req, res, 'comment_replies'));
+router.delete('/comments/:id(\\d+)', requireAuth, (req, res) => deleteAlbumText(req, res, 'comments'));
+router.delete('/replies/:id(\\d+)',  requireAuth, (req, res) => deleteAlbumText(req, res, 'comment_replies'));
 
 // ── GET /albums/:spotifyId/rating ─────────────────────────
 // Returns community average (derived from track_ratings) + the logged-in user's own average.

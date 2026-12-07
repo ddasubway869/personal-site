@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="apple-mobile-web-app-title" content="ARVL"/>
-  <link rel="stylesheet" href="/style.css?v=149"/>
+  <link rel="stylesheet" href="/style.css?v=150"/>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -24,7 +24,7 @@
   <main class="page-container" id="page-main">
     <p class="ap-loading">Loading…</p>
   </main>
-  <script src="/js/common.js?v=12"></script>
+  <script src="/js/common.js?v=13"></script>
   <script>
   'use strict';
 
@@ -69,11 +69,11 @@
 
   function notifMentionHtml(n) {
     const inner = `
-        <p class="notif-main"><strong>${esc(n.fromUsername)}</strong> ${n.reason === 'post_reply' ? 'replied to your post' : n.reason === 'reply' ? 'replied to you' : 'mentioned you'}</p>
+        <p class="notif-main"><strong>${esc(n.fromUsername)}</strong> ${replyNotifText(n)}</p>
         <p class="notif-snippet">"${esc(n.body.length > 100 ? n.body.slice(0,100)+'…' : n.body)}"</p>
         ${n.postSnippet ? `<p class="notif-album">↳ ${esc(n.postSnippet.slice(0,60))}${n.postSnippet.length>=60?'…':''}</p>` : ''}
         <span class="notif-time">${relativeTime(n.createdAt)}</span>`;
-    return notifRow(n, inner, n.postId ? `/community?post=${n.postId}${n.replyId ? `&reply=${n.replyId}` : ''}` : null);
+    return notifRow(n, inner, (n.postId || n.spotifyId) ? replyNotifHref(n) : null);
   }
 
   // People listening to my picks, grouped per album and week
