@@ -249,6 +249,15 @@ async function getDb() {
     // Profile personalisation
     'ALTER TABLE users ADD COLUMN bio TEXT',
     'ALTER TABLE users ADD COLUMN lastfm_username TEXT',
+    // One row per (email type, week, recipient). The primary key lets exactly one
+    // app process "claim" each send, so overlapping processes can't double-send.
+    `CREATE TABLE IF NOT EXISTS email_claims (
+      type       TEXT    NOT NULL,
+      week_key   TEXT    NOT NULL,
+      recipient  TEXT    NOT NULL,
+      claimed_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      PRIMARY KEY (type, week_key, recipient)
+    )`,
   ]) {
     try { await _db.run(stmt); } catch { /* column already exists */ }
   }
