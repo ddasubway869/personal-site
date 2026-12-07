@@ -92,6 +92,7 @@ async function initHeader({ active = null } = {}) {
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </button>` : ''}
         ${user ? `<nav class="header-nav">
+          <a href="/?pick=1" class="nav-link nav-link--pick" id="hdr-pick">+ Pick</a>
           <a href="/community" class="nav-link${cls('community')}">Community</a>
           <a href="/archive" class="nav-link${cls('archive')}">Archive</a>
           ${user.isAdmin ? `<a href="/admin/dashboard" class="nav-link${cls('admin')}">Admin</a>` : ''}
@@ -796,18 +797,49 @@ async function initHeader({ active = null } = {}) {
     let _notifClose  = null;
     let _notifLoaded = false;
 
-    function renderNotifDrop(likes, mentions) {
-      const all = [
-        ...likes.map(l => ({ ...l, _type: 'like' })),
-        ...mentions.map(m => ({ ...m, _type: 'mention' })),
-      ].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20);
+    // Same grouping as the Notifications page: one row per album/item
+    function _ndGroup(items, keyFn) {
+      const map = new Map();
+      for (const n of items) {
+        const k = keyFn(n);
+        if (!map.has(k)) map.set(k, { ...n, names: [n.fromUsername] });
+        else if (!map.get(k).names.includes(n.fromUsername)) map.get(k).names.push(n.fromUsername);
+      }
+      return [...map.values()];
+    }
+    function _ndWho(names) {
+      if (names.length === 1) return `<strong>${esc(names[0])}</strong>`;
+      if (names.length === 2) return `<strong>${esc(names[0])}</strong> and <strong>${esc(names[1])}</strong>`;
+      return `<strong>${esc(names[0])}</strong> and ${names.length - 1} others`;
+    }
 
+    function renderNotifDrop(likes, mentions, listens) {
+      const all = [
+        ..._ndGroup(listens || [], n => `${n.spotifyId}::${n.weekKey}`).map(l => ({ ...l, _type: 'listen' })),
+        ..._ndGroup(likes, n => `${n.type}::${n.contentId}`).map(l => ({ ...l, _type: 'like' })),
+        ...mentions.map(m => ({ ...m, _type: 'mention' })),
+      ].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
+
+      const seeAll = '<a href="/notifications" class="nd-see-all">See all notifications</a>';
       if (!all.length) {
-        notifDrop.innerHTML = '<p class="nd-empty">No notifications yet.</p>';
+        notifDrop.innerHTML = '<p class="nd-empty">Nothing yet. When someone listens to your pick or replies to you, it shows up here.</p>' + seeAll;
         return;
       }
 
       notifDrop.innerHTML = all.map(n => {
+        if (n._type === 'listen') {
+          const coverHtml = n.coverUrl ? `<div class="nd-cover" style="background-image:url('${esc(n.coverUrl)}')"></div>` : '';
+          return `
+            <a href="/album/${esc(n.spotifyId)}" class="nd-row">
+              <div class="nd-avatar">${esc((n.names[0] || '?')[0].toUpperCase())}</div>
+              <div class="nd-body">
+                <p class="nd-text">${_ndWho(n.names)} ${n.names.length === 1 ? 'is' : 'are'} listening to your pick <em>${esc(n.albumTitle)}</em></p>
+                <p class="nd-time">${relativeTime(n.createdAt)}</p>
+              </div>
+              ${coverHtml}
+            </a>`;
+        }
+
         const initial = (n.fromUsername || '?')[0].toUpperCase();
 
         if (n._type === 'like') {
@@ -823,7 +855,7 @@ async function initHeader({ active = null } = {}) {
             <a href="${href}" class="nd-row">
               <div class="nd-avatar">${initial}</div>
               <div class="nd-body">
-                <p class="nd-text"><strong>${esc(n.fromUsername)}</strong> liked your ${label}${albumPart}</p>
+                <p class="nd-text">${_ndWho(n.names)} liked your ${label}${albumPart}</p>
                 <p class="nd-time">${relativeTime(n.createdAt)}</p>
               </div>
               ${coverHtml}
@@ -832,17 +864,23 @@ async function initHeader({ active = null } = {}) {
 
         if (n._type === 'mention') {
           return `
-            <a href="/community?post=${n.postId}" class="nd-row">
+            <a href="/community?post=${n.postId}${n.replyId ? `&reply=${n.replyId}` : ''}" class="nd-row">
               <div class="nd-avatar">${initial}</div>
               <div class="nd-body">
-                <p class="nd-text"><strong>${esc(n.fromUsername)}</strong> mentioned you in a discussion</p>
+                <p class="nd-text"><strong>${esc(n.fromUsername)}</strong> ${n.reason === 'post_reply' ? 'replied to your post' : n.reason === 'reply' ? 'replied to you' : 'mentioned you'}</p>
+                <p class="nd-snippet">${esc(n.body.length > 70 ? n.body.slice(0, 70) + '…' : n.body)}</p>
                 <p class="nd-time">${relativeTime(n.createdAt)}</p>
               </div>
             </a>`;
         }
         return '';
-      }).join('');
+      }).join('') + '<a href="/notifications" class="nd-see-all">See all notifications</a>';
     }
+
+    // "+ Pick" on the home page opens search right there
+    document.getElementById('hdr-pick')?.addEventListener('click', e => {
+      if (typeof window._arvlOpenPick === 'function') { e.preventDefault(); window._arvlOpenPick(); }
+    });
 
     bellBtn.addEventListener('click', async e => {
       e.stopPropagation();
@@ -864,7 +902,7 @@ async function initHeader({ active = null } = {}) {
           const r = await fetch('/notifications');
           const d = await r.json();
           _notifLoaded = true;
-          renderNotifDrop(d.likes || [], d.mentions || []);
+          renderNotifDrop(d.likes || [], d.mentions || [], d.listens || []);
         } catch {
           notifDrop.innerHTML = '<p class="nd-empty">Failed to load.</p>';
         }

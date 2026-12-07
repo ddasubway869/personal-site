@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="apple-mobile-web-app-title" content="ARVL"/>
-  <link rel="stylesheet" href="/style.css?v=148"/>
+  <link rel="stylesheet" href="/style.css?v=149"/>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -24,7 +24,7 @@
   <main class="page-container" id="page-main">
     <p class="ap-loading">Loading…</p>
   </main>
-  <script src="/js/common.js?v=11"></script>
+  <script src="/js/common.js?v=12"></script>
   <script>
   'use strict';
 
@@ -69,7 +69,7 @@
 
   function notifMentionHtml(n) {
     const inner = `
-        <p class="notif-main"><strong>${esc(n.fromUsername)}</strong> mentioned you in a reply</p>
+        <p class="notif-main"><strong>${esc(n.fromUsername)}</strong> ${n.reason === 'post_reply' ? 'replied to your post' : n.reason === 'reply' ? 'replied to you' : 'mentioned you'}</p>
         <p class="notif-snippet">"${esc(n.body.length > 100 ? n.body.slice(0,100)+'…' : n.body)}"</p>
         ${n.postSnippet ? `<p class="notif-album">↳ ${esc(n.postSnippet.slice(0,60))}${n.postSnippet.length>=60?'…':''}</p>` : ''}
         <span class="notif-time">${relativeTime(n.createdAt)}</span>`;
@@ -105,7 +105,7 @@
     const unread = n.createdAt > _seenBefore;
     const thumb  = n.coverUrl
       ? `<span class="notif-thumb" style="background-image:url('${esc(n.coverUrl)}')"></span>`
-      : `<span class="notif-thumb notif-thumb--icon" aria-hidden="true">${n.kind === 'mention' ? '@' : '♥'}</span>`;
+      : `<span class="notif-thumb notif-thumb--icon" aria-hidden="true">${n.kind !== 'mention' ? '♥' : n.reason === 'mention' ? '@' : '↩'}</span>`;
     const body = `${thumb}<span class="notif-text">${inner}</span>${unread ? '<span class="notif-unread" aria-label="New"></span>' : ''}`;
     const cls  = `notif-item notif-row${unread ? ' notif-row--unread' : ''}${href ? ' notif-item--link' : ''}`;
     return href ? `<a href="${href}" class="${cls}">${body}</a>` : `<div class="${cls}">${body}</div>`;

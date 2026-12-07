@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <meta name="apple-mobile-web-app-title" content="ARVL"/>
-  <link rel="stylesheet" href="/style.css?v=148" />
+  <link rel="stylesheet" href="/style.css?v=149" />
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -88,7 +88,7 @@
     </div>
   </main>
 
-  <script src="/js/common.js?v=11"></script>
+  <script src="/js/common.js?v=12"></script>
   <script>
   'use strict';
 
@@ -134,57 +134,50 @@
   }
 
   // ── Render helpers ─────────────────────────────────────────
-  function childReplyHtml(r) {
+  const editedMark = t => t ? '<span class="cp-edited">· edited</span>' : '';
+
+  function ownActions(kind, item) {
+    const canEdit   = !!item.isMine;
+    const canDelete = !!item.isMine || !!me?.isAdmin;
+    if (!canEdit && !canDelete) return '';
+    return `<span class="cp-own-actions">`
+         + `${canEdit ? `<button class="cp-text-btn" data-act="edit-${kind}">Edit</button>` : ''}`
+         + `${canDelete ? `<button class="cp-text-btn cp-text-btn--danger" data-act="delete-${kind}">Delete</button>` : ''}`
+         + `</span>`;
+  }
+
+  function replyHtml(r, isChild) {
     return `
-      <div class="cp-reply cp-reply--child" data-id="${r.id}">
+      <div class="cp-reply ${isChild ? 'cp-reply--child' : 'cp-reply--top'}" data-id="${r.id}" data-username="${esc(r.username)}">
         <div class="cp-post-meta">
           <a href="/u/${esc(r.username)}" class="username-link cp-username">${esc(r.username)}</a>
-          <span class="cp-time">${relativeTime(r.createdAt)}</span>
+          ${r.replyToUsername ? `<span class="cp-reply-to">↳ @${esc(r.replyToUsername)}</span>` : ''}
+          <span class="cp-time">${relativeTime(r.createdAt)}</span>${editedMark(r.editedAt)}
         </div>
-        <p class="cp-reply-body">${esc(r.body)}</p>
+        <p class="cp-reply-body" data-body>${esc(r.body)}</p>
         <div class="cp-thread-actions">
-          ${me ? `<button class="cp-reply-mention-btn" data-reply-id="${r.id}" data-username="${esc(r.username)}">Reply</button>` : ''}
+          ${me ? `<button class="cp-text-btn" data-act="reply">Reply</button>` : ''}
           ${likeBtn(`/likes/replies/${r.id}`, r.likeCount, r.isLiked)}
+          ${ownActions('reply', r)}
         </div>
       </div>`;
   }
 
-  function threadHtml(parent, children, postId) {
-    const hasChildren = children.length > 0;
+  function threadHtml(top, children) {
     return `
-      <div class="cp-thread" data-reply-id="${parent.id}">
-        <div class="cp-reply cp-reply--top" data-id="${parent.id}">
-          <div class="cp-post-meta">
-            <a href="/u/${esc(parent.username)}" class="username-link cp-username">${esc(parent.username)}</a>
-            <span class="cp-time">${relativeTime(parent.createdAt)}</span>
-          </div>
-          <p class="cp-reply-body">${esc(parent.body)}</p>
-          <div class="cp-thread-actions">
-            <button class="cp-reply-mention-btn" data-reply-id="${parent.id}" data-username="${esc(parent.username)}">Reply</button>
-            ${hasChildren ? `<button class="cp-thread-toggle" data-collapsed="false">Collapse</button>` : ''}
-            ${likeBtn(`/likes/replies/${parent.id}`, parent.likeCount, parent.isLiked)}
-          </div>
-        </div>
-        <div class="cp-thread-children">
-          ${children.map(c => childReplyHtml(c)).join('')}
-          <form class="cp-thread-reply-form" data-post-id="${postId}" data-parent-reply-id="${parent.id}" hidden>
-            <textarea class="cp-reply-input" placeholder="Reply…" maxlength="1000" rows="2"></textarea>
-            <div class="cp-reply-form-footer">
-              <button type="submit" class="btn btn-solid cp-reply-submit">Reply</button>
-              <button type="button" class="cp-thread-cancel-btn">Cancel</button>
-              <p class="form-status cp-reply-status" aria-live="polite"></p>
-            </div>
-          </form>
-        </div>
+      <div class="cp-thread" data-reply-id="${top.id}">
+        ${replyHtml(top, false)}
+        <div class="cp-thread-children">${children.map(c => replyHtml(c, true)).join('')}</div>
       </div>`;
   }
 
-  function topLevelFormHtml(postId) {
+  function replyFormHtml(placeholder) {
     return `
-      <form class="cp-reply-form" data-post-id="${postId}">
-        <textarea class="cp-reply-input" placeholder="Reply…" maxlength="1000" rows="2"></textarea>
+      <form class="cp-reply-form">
+        <textarea class="cp-reply-input" placeholder="${esc(placeholder)}" maxlength="1000" rows="2"></textarea>
         <div class="cp-reply-form-footer">
           <button type="submit" class="btn btn-solid cp-reply-submit">Reply</button>
+          <button type="button" class="cp-text-btn" data-act="cancel-form" hidden>Cancel</button>
           <p class="form-status cp-reply-status" aria-live="polite"></p>
         </div>
       </form>`;
@@ -198,28 +191,32 @@
     'feedback':       'Feedback',
   };
 
+  function replyLabel(n) { return n === 0 ? 'Reply' : n === 1 ? '1 reply' : `${n} replies`; }
+
   function postHtml(p) {
     const count  = p.replyCount || 0;
-    const label  = count === 1 ? '1 reply' : `${count} replies`;
     const cat    = p.category || 'discussion';
     const pinned = !!p.pinned;
     const status = p.status || null;
     const STATUS_LABELS = { planned: 'Planned', resolved: 'Resolved', declined: 'Declined' };
     return `
-      <article class="cp-post${pinned ? ' cp-post--pinned' : ''}" data-id="${p.id}" data-pinned="${pinned ? '1' : '0'}">
+      <article class="cp-post${pinned ? ' cp-post--pinned' : ''}" data-id="${p.id}" data-pinned="${pinned ? '1' : '0'}" data-count="${count}">
         <div class="cp-post-meta">
           <a href="/u/${esc(p.username)}" class="username-link cp-username">${esc(p.username)}${p.isSupporter ? '<span class="supporter-star" title="ARVL Supporter">★</span>' : ''}</a>
-          <span class="cp-time">${relativeTime(p.createdAt)}</span>
+          <span class="cp-time">${relativeTime(p.createdAt)}</span>${editedMark(p.editedAt)}
           <span class="cp-cat-badge cp-cat-badge--${cat}">${CAT_LABELS[cat] || cat}</span>
           ${pinned ? '<span class="cp-pin-badge">Pinned</span>' : ''}
           ${status ? `<span class="cp-status-badge cp-status-badge--${status}">${STATUS_LABELS[status]}</span>` : ''}
           ${p.hasAdminReply ? '<span class="cp-admin-reply-badge">Admin replied</span>' : ''}
         </div>
-        <p class="cp-post-body">${esc(p.body)}</p>
+        <p class="cp-post-body" data-body>${esc(p.body)}</p>
         <div class="cp-post-actions">
-          <button class="cp-reply-toggle" data-id="${p.id}">${label}</button>
-          ${me ? `<button class="cp-post-reply-btn" data-id="${p.id}" data-username="${esc(p.username)}">Reply</button>` : ''}
+          <button class="cp-reply-toggle" data-act="toggle" data-id="${p.id}" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="cp-reply-label">${replyLabel(count)}</span>
+          </button>
           ${likeBtn(`/likes/posts/${p.id}`, p.likeCount, p.isLiked)}
+          ${ownActions('post', p)}
           ${me?.isAdmin ? `
             <div class="cp-admin-actions">
               <button class="cp-pin-btn" data-id="${p.id}">${pinned ? 'Unpin' : 'Pin'}</button>
@@ -229,18 +226,9 @@
                 <option value="resolved" ${status === 'resolved' ? 'selected' : ''}>Resolved</option>
                 <option value="declined" ${status === 'declined' ? 'selected' : ''}>Declined</option>
               </select>
-              <button class="cp-delete-btn" data-id="${p.id}">Delete</button>
             </div>
           ` : ''}
         </div>
-        <form class="cp-post-inline-reply" data-post-id="${p.id}" hidden>
-          <textarea class="cp-reply-input" placeholder="Reply…" maxlength="1000" rows="2"></textarea>
-          <div class="cp-reply-form-footer">
-            <button type="submit" class="btn btn-solid cp-reply-submit">Reply</button>
-            <button type="button" class="cp-thread-cancel-btn cp-post-reply-cancel">Cancel</button>
-            <p class="form-status cp-reply-status" aria-live="polite"></p>
-          </div>
-        </form>
         <div class="cp-replies" id="cp-replies-${p.id}" hidden></div>
       </article>`;
   }
@@ -251,263 +239,176 @@
     const tops = [];
     replies.forEach(r => { byId[r.id] = { ...r, children: [] }; });
     replies.forEach(r => {
-      if (r.parentReplyId && byId[r.parentReplyId]) {
-        byId[r.parentReplyId].children.push(byId[r.id]);
-      } else {
-        tops.push(byId[r.id]);
-      }
+      if (r.parentReplyId && byId[r.parentReplyId]) byId[r.parentReplyId].children.push(byId[r.id]);
+      else tops.push(byId[r.id]);
     });
     return tops;
   }
 
-  // ── Wire thread collapse/expand ────────────────────────────
-  function wireThreadToggles(container) {
-    container.querySelectorAll('.cp-thread-toggle').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const collapsed = btn.dataset.collapsed === 'true';
-        const children  = btn.closest('.cp-thread')?.querySelector('.cp-thread-children');
-        if (!children) return;
-        children.hidden      = !collapsed;
-        btn.dataset.collapsed = !collapsed;
-        btn.textContent       = collapsed ? 'Collapse' : 'Expand';
-      });
-    });
+  function setCount(article, n) {
+    article.dataset.count = n;
+    article.querySelector('.cp-reply-label').textContent = replyLabel(n);
   }
 
-  // ── Wire Reply buttons (show inline thread form) ───────────
-  function wireReplyBtns(container) {
-    container.querySelectorAll('.cp-reply-mention-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const thread = btn.closest('.cp-thread');
-        if (!thread) return;
-        const form     = thread.querySelector('.cp-thread-reply-form');
-        const children = thread.querySelector('.cp-thread-children');
-        if (!form) return;
-        // Show children if collapsed
-        if (children) children.hidden = false;
-        const toggle = thread.querySelector('.cp-thread-toggle');
-        if (toggle) { toggle.dataset.collapsed = 'false'; toggle.textContent = 'Collapse'; }
-        form.hidden = false;
-        const textarea = form.querySelector('.cp-reply-input');
-        const prefix   = `@${btn.dataset.username} `;
-        if (textarea && !textarea.value.startsWith(prefix)) textarea.value = prefix;
-        textarea?.focus();
-      });
-    });
-  }
-
-  // ── Wire thread reply forms ────────────────────────────────
-  function wireThreadForms(container, toggleBtn) {
-    container.querySelectorAll('.cp-thread-reply-form').forEach(form => {
-      // Cancel button
-      form.querySelector('.cp-thread-cancel-btn')?.addEventListener('click', () => {
-        form.hidden = true;
-        form.querySelector('.cp-reply-input').value = '';
-      });
-
-      form.addEventListener('submit', async e => {
-        e.preventDefault();
-        const postId        = form.dataset.postId;
-        const parentReplyId = form.dataset.parentReplyId;
-        const input         = form.querySelector('.cp-reply-input');
-        const status        = form.querySelector('.cp-reply-status');
-        const submit        = form.querySelector('.cp-reply-submit');
-        const body          = input.value.trim();
-        if (!body) return;
-
-        submit.disabled    = true;
-        submit.textContent = 'Posting…';
-        status.textContent = '';
-
-        try {
-          const r = await fetch(`/community/posts/${postId}/reply`, {
-            method:  'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body:    JSON.stringify({ body, parentReplyId }),
-          });
-          const d = await r.json();
-          if (!r.ok) { status.textContent = d.error || 'Failed.'; status.className += ' err'; return; }
-
-          const div = document.createElement('div');
-          div.innerHTML = childReplyHtml(d.reply);
-          const newChild = div.firstElementChild;
-          form.parentElement.insertBefore(newChild, form);
-          wireLikeBtns(newChild);
-          wireReplyBtns(newChild);
-          input.value = '';
-          form.hidden = true;
-
-          // Update reply count on toggle button
-          if (toggleBtn) {
-            const count = container.querySelectorAll('.cp-reply').length;
-            toggleBtn.textContent = count === 1 ? '1 reply' : `${count} replies`;
-          }
-          // Add collapse button to thread if it's the first child reply
-          const thread = form.closest('.cp-thread');
-          if (thread && !thread.querySelector('.cp-thread-toggle')) {
-            const actions = thread.querySelector('.cp-thread-actions');
-            const collapseBtn = document.createElement('button');
-            collapseBtn.className = 'cp-thread-toggle';
-            collapseBtn.dataset.collapsed = 'false';
-            collapseBtn.textContent = 'Collapse';
-            actions?.appendChild(collapseBtn);
-            wireThreadToggles(thread);
-          }
-        } catch {
-          status.textContent = 'Failed.'; status.className += ' err';
-        } finally {
-          submit.disabled = false; submit.textContent = 'Reply';
-        }
-      });
-    });
-  }
-
-  // ── Load replies for a post (shared by toggle + deep-link handler) ───
-  async function loadReplies(postId, repliesEl, toggleBtn) {
+  // ── Load replies: threads, then a reply box at the bottom ───────
+  async function loadReplies(postId, repliesEl) {
+    const article = repliesEl.closest('.cp-post');
+    article.querySelector('.cp-reply-toggle')?.setAttribute('aria-expanded', 'true');
+    repliesEl.hidden = false;
     if (repliesEl.dataset.loaded) return;
     repliesEl.innerHTML = '<p class="cp-loading" style="padding:.5rem 0">Loading…</p>';
-    repliesEl.hidden = false;
     try {
       const r = await fetch(`/community/posts/${postId}/replies`);
       const d = await r.json();
       const threads = buildThreads(d.replies || []);
-      repliesEl.innerHTML = threads.map(t => threadHtml(t, t.children, postId)).join('') + topLevelFormHtml(postId);
-      wireTopLevelForm(repliesEl.querySelector('.cp-reply-form'), toggleBtn, repliesEl, postId);
-      wireThreadToggles(repliesEl);
-      wireReplyBtns(repliesEl);
-      wireThreadForms(repliesEl, toggleBtn);
+      repliesEl.innerHTML = `<div class="cp-threads">${threads.map(t => threadHtml(t, t.children)).join('')}</div>`
+        + (me ? replyFormHtml('Write a reply…') : '');
+      repliesEl.querySelector(':scope > .cp-reply-form')?.classList.add('cp-reply-form--bottom');
       wireLikeBtns(repliesEl);
       repliesEl.dataset.loaded = '1';
+      setCount(article, (d.replies || []).length);
     } catch {
       repliesEl.innerHTML = '<p class="cp-loading" style="padding:.5rem 0">Failed to load replies.</p>';
-      repliesEl.hidden = true;
     }
   }
 
-  // ── Wire reply toggle ──────────────────────────────────────
-  function wireReplyToggle(btn) {
-    btn.addEventListener('click', async () => {
-      const postId    = btn.dataset.id;
-      const repliesEl = document.getElementById(`cp-replies-${postId}`);
-      if (!repliesEl) return;
-      if (!repliesEl.hidden) { repliesEl.hidden = true; return; }
-      await loadReplies(postId, repliesEl, btn);
+  async function submitReply(form, article) {
+    const input  = form.querySelector('.cp-reply-input');
+    const status = form.querySelector('.cp-reply-status');
+    const submit = form.querySelector('.cp-reply-submit');
+    const body   = input.value.trim();
+    if (!body) return;
+    submit.disabled = true; submit.textContent = 'Posting…';
+    status.textContent = ''; status.className = 'form-status cp-reply-status';
+    try {
+      const r = await fetch(`/community/posts/${article.dataset.id}/reply`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body, inReplyTo: form.dataset.inReplyTo || null }),
+      });
+      const d = await r.json();
+      if (!r.ok) { status.textContent = d.error || 'Failed.'; status.className += ' err'; return; }
+      const div = document.createElement('div');
+      let added;
+      if (d.reply.parentReplyId) {
+        // Joins an existing thread
+        div.innerHTML = replyHtml(d.reply, true);
+        added = div.firstElementChild;
+        const thread = article.querySelector(`.cp-thread[data-reply-id="${d.reply.parentReplyId}"] .cp-thread-children`);
+        thread.appendChild(added);
+        form.remove();
+      } else {
+        div.innerHTML = threadHtml(d.reply, []);
+        added = div.firstElementChild;
+        article.querySelector('.cp-threads').appendChild(added);
+        input.value = '';
+      }
+      wireLikeBtns(added);
+      setCount(article, (+article.dataset.count || 0) + 1);
+      added.classList.add('cp-reply--new');
+      added.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch {
+      status.textContent = 'Failed.'; status.className += ' err';
+    } finally {
+      submit.disabled = false; submit.textContent = 'Reply';
+    }
+  }
+
+  function startEdit(el, url) {
+    const bodyEl = el.querySelector(':scope > [data-body], :scope > .cp-reply-body, :scope > .cp-post-body');
+    if (!bodyEl || el.querySelector(':scope > .cp-edit-form')) return;
+    const form = document.createElement('form');
+    form.className = 'cp-edit-form';
+    form.innerHTML = `
+      <textarea class="cp-reply-input" maxlength="1000" rows="3"></textarea>
+      <div class="cp-reply-form-footer">
+        <button type="submit" class="btn btn-solid cp-reply-submit">Save</button>
+        <button type="button" class="cp-text-btn" data-act="cancel-edit">Cancel</button>
+        <p class="form-status cp-reply-status" aria-live="polite"></p>
+      </div>`;
+    form.querySelector('textarea').value = bodyEl.textContent;
+    bodyEl.hidden = true;
+    bodyEl.after(form);
+    form.querySelector('textarea').focus();
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const body = form.querySelector('textarea').value.trim();
+      const st   = form.querySelector('.cp-reply-status');
+      if (!body) return;
+      try {
+        const r = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
+        const d = await r.json();
+        if (!r.ok) { st.textContent = d.error || 'Failed.'; st.className += ' err'; return; }
+        bodyEl.textContent = d.body;
+        const meta = el.querySelector(':scope > .cp-post-meta');
+        if (meta && !meta.querySelector('.cp-edited')) meta.querySelector('.cp-time').insertAdjacentHTML('afterend', editedMark(1));
+        form.remove(); bodyEl.hidden = false;
+      } catch { st.textContent = 'Failed.'; st.className += ' err'; }
     });
   }
 
-  // ── Wire inline post-level reply button + form ────────────
-  function wirePostInlineReply(article) {
-    const btn    = article.querySelector('.cp-post-reply-btn');
-    const form   = article.querySelector('.cp-post-inline-reply');
-    if (!btn || !form) return;
+  // ── One click handler for everything in the discussion list ─────
+  function wireDiscussion(feed) {
+    if (feed.dataset.wired) return;
+    feed.dataset.wired = '1';
+    feed.addEventListener('click', async e => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn || !feed.contains(btn)) return;
+      const act     = btn.dataset.act;
+      const article = btn.closest('.cp-post');
+      const reply   = btn.closest('.cp-reply');
 
-    btn.addEventListener('click', () => {
-      form.hidden = !form.hidden;
-      if (!form.hidden) {
-        const textarea = form.querySelector('.cp-reply-input');
-        const username = btn.dataset.username;
-        const prefix   = username ? `@${username} ` : '';
-        if (textarea && prefix && !textarea.value.startsWith(prefix)) textarea.value = prefix;
-        textarea?.focus();
-      }
-    });
-
-    form.querySelector('.cp-post-reply-cancel')?.addEventListener('click', () => {
-      form.hidden = true;
-      form.querySelector('.cp-reply-input').value = '';
-      form.querySelector('.cp-reply-status').textContent = '';
-    });
-
-    form.addEventListener('submit', async e => {
-      e.preventDefault();
-      const postId = form.dataset.postId;
-      const input  = form.querySelector('.cp-reply-input');
-      const status = form.querySelector('.cp-reply-status');
-      const submit = form.querySelector('.cp-reply-submit');
-      const body   = input.value.trim();
-      if (!body) return;
-
-      submit.disabled = true; submit.textContent = 'Posting…';
-      status.textContent = ''; status.className = 'form-status cp-reply-status';
-
-      try {
-        const r = await fetch(`/community/posts/${postId}/reply`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ body }),
-        });
-        const d = await r.json();
-        if (!r.ok) { status.textContent = d.error || 'Failed.'; status.className += ' err'; return; }
-
-        // Update reply count
-        const toggleBtn = article.querySelector('.cp-reply-toggle');
-        const repliesEl = document.getElementById(`cp-replies-${postId}`);
-        const newCount  = (parseInt(toggleBtn?.dataset?.replyCount ?? '0', 10) || 0) + 1;
-        if (toggleBtn) {
-          toggleBtn.dataset.replyCount = newCount;
-          toggleBtn.textContent = newCount === 1 ? '1 reply' : `${newCount} replies`;
+      if (act === 'toggle') {
+        const repliesEl = article.querySelector('.cp-replies');
+        if (!repliesEl.hidden && repliesEl.dataset.loaded) {
+          repliesEl.hidden = true; btn.setAttribute('aria-expanded', 'false'); return;
         }
+        await loadReplies(article.dataset.id, repliesEl);
+        const n = +article.dataset.count || 0;
+        if (n === 0) repliesEl.querySelector('.cp-reply-form--bottom textarea')?.focus();
+      }
 
-        // If replies already expanded, append the new thread
-        if (repliesEl && !repliesEl.hidden && repliesEl.dataset.loaded) {
-          const div = document.createElement('div');
-          div.innerHTML = threadHtml({ ...d.reply, children: [] }, [], postId);
-          const newThread = div.firstElementChild;
-          const existingForm = repliesEl.querySelector('.cp-reply-form');
-          repliesEl.insertBefore(newThread, existingForm || null);
-          wireReplyBtns(newThread);
-          wireThreadForms(newThread, toggleBtn);
-          wireLikeBtns(newThread);
-        }
+      if (act === 'reply') {
+        // Reply box at the end of this thread, answering this reply
+        const thread   = reply.closest('.cp-thread');
+        const children = thread.querySelector('.cp-thread-children');
+        thread.querySelector('.cp-reply-form')?.remove();
+        children.insertAdjacentHTML('afterend', replyFormHtml(`Reply to ${reply.dataset.username}…`));
+        const form = thread.querySelector('.cp-reply-form');
+        form.dataset.inReplyTo = reply.dataset.id;
+        form.querySelector('[data-act="cancel-form"]').hidden = false;
+        form.querySelector('textarea').focus();
+      }
 
-        input.value = '';
-        form.hidden = true;
-      } catch {
-        status.textContent = 'Failed.'; status.className += ' err';
-      } finally {
-        submit.disabled = false; submit.textContent = 'Reply';
+      if (act === 'cancel-form') btn.closest('.cp-reply-form')?.remove();
+      if (act === 'cancel-edit') {
+        const f = btn.closest('.cp-edit-form');
+        f.previousElementSibling.hidden = false; f.remove();
+      }
+
+      if (act === 'edit-post')  startEdit(article, `/community/posts/${article.dataset.id}`);
+      if (act === 'edit-reply') startEdit(reply,   `/community/replies/${reply.dataset.id}`);
+
+      if (act === 'delete-post') {
+        if (!confirm('Delete this post and all its replies? This can’t be undone.')) return;
+        const r = await fetch(`/community/posts/${article.dataset.id}`, { method: 'DELETE' });
+        if (r.ok) article.remove(); else showToast('Couldn’t delete that.');
+      }
+      if (act === 'delete-reply') {
+        const isTop = reply.classList.contains('cp-reply--top');
+        const thread = reply.closest('.cp-thread');
+        const inThread = isTop ? thread.querySelectorAll('.cp-reply--child').length : 0;
+        if (!confirm(inThread ? `Delete this reply and the ${inThread} repl${inThread === 1 ? 'y' : 'ies'} under it?` : 'Delete this reply?')) return;
+        const r = await fetch(`/community/replies/${reply.dataset.id}`, { method: 'DELETE' });
+        if (!r.ok) { showToast('Couldn’t delete that.'); return; }
+        (isTop ? thread : reply).remove();
+        setCount(article, Math.max(0, (+article.dataset.count || 0) - 1 - inThread));
       }
     });
-  }
-
-  // ── Wire top-level reply form ──────────────────────────────
-  function wireTopLevelForm(form, toggleBtn, repliesEl, postId) {
-    if (!form) return;
-    form.addEventListener('submit', async e => {
+    feed.addEventListener('submit', e => {
+      const form = e.target.closest('.cp-reply-form');
+      if (!form) return;
       e.preventDefault();
-      const input  = form.querySelector('.cp-reply-input');
-      const status = form.querySelector('.cp-reply-status');
-      const submit = form.querySelector('.cp-reply-submit');
-      const body   = input.value.trim();
-      if (!body) return;
-
-      submit.disabled = true; submit.textContent = 'Posting…';
-      status.textContent = ''; status.className = 'form-status cp-reply-status';
-
-      try {
-        const r = await fetch(`/community/posts/${postId}/reply`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ body }),
-        });
-        const d = await r.json();
-        if (!r.ok) { status.textContent = d.error || 'Failed.'; status.className += ' err'; return; }
-
-        // New top-level reply becomes a new thread
-        const div = document.createElement('div');
-        div.innerHTML = threadHtml({ ...d.reply, children: [] }, [], postId);
-        const newThread = div.firstElementChild;
-        form.parentElement.insertBefore(newThread, form);
-        wireReplyBtns(newThread);
-        wireThreadForms(newThread, toggleBtn);
-        wireLikeBtns(newThread);
-        input.value = '';
-
-        const count = repliesEl.querySelectorAll('.cp-thread').length;
-        if (toggleBtn) toggleBtn.textContent = count === 1 ? '1 reply' : `${count} replies`;
-      } catch {
-        status.textContent = 'Failed.'; status.className += ' err';
-      } finally {
-        submit.disabled = false; submit.textContent = 'Reply';
-      }
+      submitReply(form, form.closest('.cp-post'));
     });
   }
 
@@ -578,22 +479,6 @@
     });
   }
 
-  // ── Wire delete buttons (admin only) ──────────────────────
-  function wireDeleteBtns(container) {
-    container.querySelectorAll('.cp-delete-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const postId  = btn.dataset.id;
-        const article = btn.closest('.cp-post');
-        if (!confirm('Delete this post and all its replies? This cannot be undone.')) return;
-        try {
-          const r = await fetch(`/community/posts/${postId}`, { method: 'DELETE' });
-          if (!r.ok) return;
-          article.remove();
-        } catch { /* silent */ }
-      });
-    });
-  }
-
   // ── Render discussion feed ─────────────────────────────────
   function renderFeed(posts) {
     const feed = document.getElementById('cp-feed');
@@ -602,12 +487,10 @@
       return;
     }
     feed.innerHTML = posts.map(postHtml).join('');
-    feed.querySelectorAll('.cp-reply-toggle').forEach(btn => wireReplyToggle(btn));
-    feed.querySelectorAll('.cp-post').forEach(a => wirePostInlineReply(a));
+    wireDiscussion(feed);
     wireLikeBtns(feed);
     wirePinBtns(feed);
     wireStatusSelects(feed);
-    wireDeleteBtns(feed);
   }
 
   // ── Prepend new post ───────────────────────────────────────
@@ -617,7 +500,7 @@
     if (empty) empty.remove();
 
     const div = document.createElement('div');
-    div.innerHTML = postHtml(post);
+    div.innerHTML = postHtml({ ...post, isMine: 1 });
     const article = div.firstElementChild;
 
     // Insert after any pinned posts, not unconditionally at top
@@ -627,12 +510,10 @@
     } else {
       feed.prepend(article);
     }
-    wireReplyToggle(article.querySelector('.cp-reply-toggle'));
-    wirePostInlineReply(article);
+    wireDiscussion(feed);
     wireLikeBtns(article);
     wirePinBtns(article);
     wireStatusSelects(article);
-    wireDeleteBtns(article);
   }
 
   // ── Compose form ───────────────────────────────────────────
@@ -736,8 +617,7 @@
             setTimeout(() => postEl.classList.remove('cp-post--highlight'), 2000);
           } else {
             const repliesEl = document.getElementById(`cp-replies-${targetPostId}`);
-            const toggleBtn = postEl.querySelector('.cp-reply-toggle');
-            await loadReplies(targetPostId, repliesEl, toggleBtn);
+            await loadReplies(targetPostId, repliesEl);
             const replyEl = repliesEl.querySelector(`.cp-reply[data-id="${CSS.escape(targetReplyId)}"]`);
             if (replyEl) {
               // Expand thread children if the target is a nested reply

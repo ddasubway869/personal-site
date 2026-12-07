@@ -5717,3 +5717,54 @@ html { -webkit-tap-highlight-color: transparent; }
 .cp-scope { margin-top: .25rem; }
 a.wk-btn { text-decoration: none; }
 .notif-empty a.btn { text-decoration: none; display: inline-block; }
+
+/* ══ Discussion: one reply control, edit/delete, reply-to ═════ */
+.cp-reply-toggle { gap: .35rem; font-size: .8125rem; min-height: 32px; }
+.cp-reply-toggle[aria-expanded="true"] { color: var(--text); }
+.cp-text-btn {
+  background: none; border: none; padding: .25rem 0; cursor: pointer;
+  font: inherit; font-size: .78rem; color: var(--muted); transition: color .1s;
+}
+.cp-text-btn:hover { color: var(--text); }
+.cp-text-btn--danger:hover { color: var(--error, #e5484d); }
+.cp-post-actions { flex-wrap: wrap; row-gap: .25rem; }
+.cp-edited { font-size: .72rem; color: var(--muted); margin-left: .25rem; }
+.cp-reply-to { font-size: .75rem; color: var(--muted); }
+.cp-threads { display: flex; flex-direction: column; }
+.cp-threads:empty { display: none; }
+.cp-thread-children:empty { display: none; }
+.cp-thread > .cp-reply-form { border-top: none; padding: .5rem 0 0 1.5rem; }
+.cp-replies > .cp-reply-form--bottom { margin-top: .25rem; }
+.cp-threads:empty + .cp-reply-form--bottom { border-top: none; padding-top: 0; margin-top: 0; }
+.cp-edit-form { display: flex; flex-direction: column; gap: .4rem; margin: .25rem 0; }
+@keyframes cp-new-reply { from { background: color-mix(in srgb, var(--text) 10%, transparent); } to { background: transparent; } }
+.cp-reply--new { animation: cp-new-reply 1.6s ease-out; border-radius: var(--radius-sm); }
+@media (hover: none) {
+  .cp-text-btn, .cp-reply-toggle { min-height: 36px; }
+}
+.cp-own-actions { display: inline-flex; gap: .85rem; margin-left: auto; }
+
+/* ══ Desktop: one page width, bell menu, Pick link ═══════════ */
+.nd-snippet { font-size: .75rem; color: var(--muted); margin: .1rem 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nd-see-all {
+  display: block; text-align: center; padding: .7rem; font-size: .8125rem; font-weight: 600;
+  color: var(--text); text-decoration: none; border-top: 1px solid var(--border);
+}
+.nd-see-all:hover { background: var(--surface); }
+.nav-link--pick {
+  border: 1px solid var(--border); border-radius: 999px; padding: .3rem .8rem;
+  color: var(--text) !important; font-weight: 600;
+}
+.nav-link--pick:hover { border-color: var(--subtle); background: var(--surface); }
+
+@media (min-width: 720px) {
+  /* Every page: same 720px column, same left edge, content starts at the same height */
+  .cp-main, .page-container:not(.page-container--album) {
+    max-width: calc(720px + 2rem); padding: 6.5rem 1rem 4rem;
+  }
+  .cp-heading, .page-title { font-size: 2.25rem; }
+  .up-hero { padding-top: 0; }
+}
+/* Keep "See all" visible at the bottom of the bell menu */
+.notif-dropdown { max-height: min(480px, calc(100vh - 90px)); }
+.nd-see-all { position: sticky; bottom: 0; background: var(--bg); }
