@@ -73,6 +73,8 @@ router.get('/dashboard', requireAdmin, async (req, res) => {
     LIMIT  20
   `);
 
+  const digestPicks = (await scheduler.getWeekPicks(db, scheduler.isoWeekKey())).length;
+
   const secret = req.query.secret;
   const totalUsers      = users.length;
   const verifiedUsers   = users.filter(u => u.verified).length;
@@ -265,6 +267,18 @@ router.get('/dashboard', requireAdmin, async (req, res) => {
     <span>dashboard</span>
     <button class="theme-btn" onclick="toggleTheme()" id="theme-btn" style="margin-left:auto;">Light mode</button>
   </div>
+
+  <section id="digest-panel" style="border:1px solid var(--border);border-radius:10px;padding:1.25rem 1.5rem;margin-bottom:2rem;">
+    <h2 style="margin:0 0 .35rem;">Friday digest</h2>
+    <p style="color:var(--muted);font-size:.8125rem;margin-bottom:1rem;">
+      Goes to every verified, subscribed member on Fridays at 10am US Eastern.
+      This week has <strong>${digestPicks}</strong> pick${digestPicks === 1 ? '' : 's'}${digestPicks < 2 ? ', so this Friday\'s send will be skipped (needs at least 2)' : ''}.
+    </p>
+    <div style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;">
+      <button id="digest-test-btn" style="background:none;border:1px solid var(--border);border-radius:6px;padding:.4rem .8rem;font-size:.8rem;cursor:pointer;color:var(--text);font-family:inherit;">Send test to me</button>
+      <span id="digest-status" style="font-size:.8rem;color:var(--muted);"></span>
+    </div>
+  </section>
 
   <div class="stats">
     <div class="stat">
@@ -584,6 +598,19 @@ router.get('/dashboard', requireAdmin, async (req, res) => {
       });
     }
 
+    // Friday digest test
+    document.getElementById('digest-test-btn').addEventListener('click', async e => {
+      const btn = e.currentTarget, status = document.getElementById('digest-status');
+      btn.disabled = true; status.textContent = 'Sending test…';
+      try {
+        const r = await fetch('/admin/digest/test', { method: 'POST' });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'Failed.');
+        status.textContent = 'Test sent to ' + d.to + ' (' + d.picks + ' pick' + (d.picks === 1 ? '' : 's') + ').';
+      } catch (err) { status.textContent = err.message; }
+      finally { btn.disabled = false; }
+    });
+
     // Admin toggle buttons
     document.querySelectorAll('.admin-toggle-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -824,6 +851,33 @@ router.delete('/users/:id', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('Admin delete user error:', err.message);
     res.status(500).json({ error: 'Server error.' });
+  }
+});
+
+// ── POST /admin/digest/test ───────────────────────────────
+// Sends this week's digest to the logged-in admin only, even in a thin week.
+router.post('/digest/test', requireAdmin, async (req, res) => {
+  if (!req.session?.userId) return res.status(400).json({ error: 'Log in with your admin account to send a test.' });
+  try {
+    const { buildDigestEmail } = require('../lib/digest');
+    const mailer  = require('../lib/mailer');
+    const db      = await getDb();
+    const me      = await db.get('SELECT username, email, unsubscribe_token FROM users WHERE id = ?', req.session.userId);
+    if (!me) return res.status(404).json({ error: 'Account not found.' });
+    const weekKey = scheduler.isoWeekKey();
+    const picks   = await scheduler.getWeekPicks(db, weekKey);
+    if (picks.length === 0) return res.status(400).json({ error: 'No picks yet this week, so there is nothing to preview.' });
+    const BASE_URL = process.env.BASE_URL || 'https://arvl.app';
+    const { subject, text, html } = buildDigestEmail({
+      name: me.username || me.email.split('@')[0], weekKey, picks,
+      listenToken: me.unsubscribe_token,
+      unsubscribeUrl: me.unsubscribe_token ? `${BASE_URL}/auth/unsubscribe?token=${me.unsubscribe_token}` : null,
+    });
+    await mailer.sendMail({ from: `"ARVL" <${process.env.MAIL_FROM}>`, to: me.email, subject: `[Test] ${subject}`, text, html });
+    res.json({ ok: true, to: me.email, picks: picks.length });
+  } catch (err) {
+    console.error('digest test error:', err.message);
+    res.status(500).json({ error: 'Sending failed. Check the server logs.' });
   }
 });
 
